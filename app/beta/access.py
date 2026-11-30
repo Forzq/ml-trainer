@@ -6,6 +6,7 @@ import time
 import uuid
 from contextlib import closing
 
+from app.beta.credentials import ParticipantCredentials
 from app.beta.quotas import BetaQuotas
 
 COOKIE = "__Host-mockroom"
@@ -50,6 +51,7 @@ class BetaAccess:
                 );
             """)
         self.quotas = BetaQuotas(self.connect)
+        self.credentials = ParticipantCredentials(self)
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
@@ -84,43 +86,53 @@ class BetaAccess:
                        (invite_id, digest(code), int(time.time()) + valid_for, capacity))
         return invite_id, code
 
-    def redeem(self, code):
+    def claim_invite(self, db, code, now):
+        """Consume a seat inside the caller's account transaction."""
+        if not code.isascii():
+            return None
         code_digest = digest(code)
-        with closing(self.connect()) as db, db:
-            db.execute("BEGIN IMMEDIATE")
-            now = int(time.time())
-            row = db.execute("""
-                SELECT i.account_id FROM invites i JOIN accounts a ON a.id=i.account_id
-                WHERE i.digest=? AND i.used_at IS NULL AND i.revoked=0 AND i.expires_at>?
-                    AND a.active=1
-            """, (code_digest, now)).fetchone()
-            if row:
-                account_id = row[0]
-                db.execute("UPDATE invites SET used_at=? WHERE digest=?", (now, code_digest))
-            else:
-                invite = db.execute("""
-                    SELECT id FROM shared_invites i
-                    WHERE i.digest=? AND i.revoked=0 AND i.expires_at>?
-                        AND (SELECT COUNT(*) FROM shared_invite_redemptions WHERE invite_id=i.id) < i.capacity
-                """, (code_digest, now)).fetchone()
-                if not invite:
-                    return None
-                account_id = self._create_account(db, "", now)
-                db.execute("INSERT INTO shared_invite_redemptions VALUES (?,?,?)", (account_id, invite[0], now))
-            token = secrets.token_urlsafe(32)
-            db.execute("DELETE FROM logins WHERE expires_at<=?", (now,))
-            db.execute("INSERT INTO logins VALUES (?,?,?)", (digest(token), account_id, now + SESSION_SECONDS))
-            return token
+        row = db.execute("""
+            SELECT i.account_id FROM invites i JOIN accounts a ON a.id=i.account_id
+            WHERE i.digest=? AND i.used_at IS NULL AND i.revoked=0 AND i.expires_at>?
+                AND a.active=1
+        """, (code_digest, now)).fetchone()
+        if row:
+            db.execute("UPDATE invites SET used_at=? WHERE digest=?", (now, code_digest))
+            return row[0]
+
+        invite = db.execute("""
+            SELECT id FROM shared_invites i
+            WHERE i.digest=? AND i.revoked=0 AND i.expires_at>?
+                AND (SELECT COUNT(*) FROM shared_invite_redemptions WHERE invite_id=i.id) < i.capacity
+        """, (code_digest, now)).fetchone()
+        if not invite:
+            return None
+        account_id = self._create_account(db, "", now)
+        db.execute("INSERT INTO shared_invite_redemptions VALUES (?,?,?)", (account_id, invite[0], now))
+        return account_id
+
+    @staticmethod
+    def open_session(db, account_id, now):
+        token = secrets.token_urlsafe(32)
+        db.execute("DELETE FROM logins WHERE expires_at<=?", (now,))
+        db.execute("INSERT INTO logins VALUES (?,?,?)", (digest(token), account_id, now + SESSION_SECONDS))
+        return token
+
+    @staticmethod
+    def session_owner(db, token, now):
+        if not token or len(token) != 43 or not token.isascii():
+            return None
+        row = db.execute("""
+            SELECT l.account_id FROM logins l JOIN accounts a ON a.id=l.account_id
+            WHERE l.digest=? AND l.expires_at>? AND a.active=1
+        """, (digest(token), now)).fetchone()
+        return row[0] if row else None
 
     def authenticate(self, token):
-        if not token or len(token) != 43:
+        if not token:
             return None
         with closing(self.connect()) as db:
-            row = db.execute("""
-                SELECT l.account_id FROM logins l JOIN accounts a ON a.id=l.account_id
-                WHERE l.digest=? AND l.expires_at>? AND a.active=1
-            """, (digest(token), int(time.time()))).fetchone()
-        return row[0] if row else None
+            return self.session_owner(db, token, int(time.time()))
 
     def logout(self, token):
         with closing(self.connect()) as db, db:

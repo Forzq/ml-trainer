@@ -166,8 +166,8 @@ document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener(
 async function boot() {
   try {
     const config = await api("/config");
-    if (config.beta && !config.display_name) {
-      showBetaName();
+    if (config.beta && !config.participant_login) {
+      showBetaCredentials();
       return;
     }
     state.config = config;

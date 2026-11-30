@@ -24,10 +24,10 @@ def show_limits(access, settings):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    issue = commands.add_parser("invite", help="Create a one-time login code")
+    issue = commands.add_parser("invite", help="Create a one-time registration or recovery code")
     identity = issue.add_mutually_exclusive_group(required=True)
     identity.add_argument("--label", help="Label for a new participant")
-    identity.add_argument("--account", help="Issue a new code for an existing account ID")
+    identity.add_argument("--account", help="Issue a password recovery code for an existing account ID")
     issue.add_argument("--hours", type=int, default=72)
     commands.add_parser("list", help="List participants")
     commands.add_parser("revoke-invite").add_argument("id")

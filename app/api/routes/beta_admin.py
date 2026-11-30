@@ -48,6 +48,7 @@ def usage_status(access, settings):
         settings.beta_identity_daily_limit, settings.beta_total_daily_limit,
     )
     names = access.display_names()
+    logins = access.credentials.logins()
     notes = access.account_notes()
     registrations = access.registration_times()
     remaining = max(0, maximum - used)
@@ -57,7 +58,7 @@ def usage_status(access, settings):
         "default_limit": default,
         "reset_at": reset,
         "accounts": [
-            {"id": identifier, "label": label, "display_name": names.get(identifier),
+            {"id": identifier, "label": label, "display_name": names.get(identifier), "login": logins.get(identifier),
              "registered_at": registrations.get(identifier),
              "active": bool(active), "used": count,
              "limit": limit, "custom": custom, "notes": notes.get(identifier, []),

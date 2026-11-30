@@ -1,7 +1,7 @@
 "use strict";
 
-function showBetaLogin() {
-  if ($("#beta-login")) return;
+function showBetaLogin(mode = "login") {
+  if ($("#beta-auth")?.dataset.mode === mode) return;
   $("#beta-quota").hidden = true;
   if (state.config?.beta) {
     live.stop();
@@ -13,72 +13,64 @@ function showBetaLogin() {
   }
   $("#start-dialog").close();
   document.body.classList.add("beta-signed-out");
-  setPage(`
-    <section class="beta-sign-in">
-      <div class="beta-brand"><img src="/static/mockroom-logo-purple.png" alt="" width="48" height="48"><h1>Mockroom</h1></div>
-      <p>Введи код приглашения, чтобы открыть закрытую бету.</p>
-      <form id="beta-login">
-        <label class="field-label" for="invite-code">Код приглашения</label>
-        <input id="invite-code" type="password" required maxlength="128" autocomplete="off"
-               autocapitalize="none" spellcheck="false">
-        <button class="button primary full" type="submit">Войти</button>
-        <p id="beta-login-error" role="alert" hidden></p>
-      </form>
-    </section>`, "Вход");
-  $("#invite-code").focus();
-  $("#beta-login").addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const button = event.currentTarget.querySelector("button");
-    const errorMessage = $("#beta-login-error");
-    button.disabled = true;
-    errorMessage.hidden = true;
-    try {
-      await api("/beta/redeem", { method: "POST", body: { code: $("#invite-code").value.trim() } });
-      history.replaceState(null, "", "/");
-      location.reload();
-    } catch (error) {
-      errorMessage.textContent = error.message;
-      errorMessage.hidden = false;
-      button.disabled = false;
-    }
-  });
+  showBetaAuthForm(mode);
 }
 
-function showBetaName() {
+function showBetaCredentials() {
   document.body.classList.add("beta-signed-out");
+  showBetaAuthForm("upgrade");
+}
+
+function showBetaAuthForm(mode) {
+  const registering = mode === "register";
+  const entering = mode === "login";
+  const title = { login: "Вход", register: "Регистрация по приглашению", upgrade: "Настрой вход в аккаунт" }[mode];
+  const submitLabel = { login: "Войти", register: "Продолжить", upgrade: "Сохранить и войти" }[mode];
   setPage(`
     <section class="beta-sign-in">
-      <div class="beta-brand"><img src="/static/mockroom-logo-purple.png" alt="" width="48" height="48"><h1>Как тебя зовут?</h1></div>
-      <p>Имя будет видно администратору беты.</p>
-      <form id="beta-profile">
-        <label class="field-label" for="display-name">Имя</label>
-        <input id="display-name" name="name" required maxlength="80" autocomplete="name">
-        <button class="button primary full" type="submit">Продолжить</button>
-        <p id="beta-profile-error" role="alert" hidden></p>
+      <div class="beta-brand"><img src="/static/mockroom-logo-purple.png" alt="" width="48" height="48"><h1>${title}</h1></div>
+      ${mode === "upgrade" ? "<p>Создай логин и пароль, чтобы открывать свою историю и прогресс с любого устройства.</p>" : ""}
+      <form id="beta-auth" method="post" data-mode="${mode}">
+        ${registering ? `
+          <label class="field-label" for="invite-code">Код приглашения или восстановления</label>
+          <input id="invite-code" name="code" type="password" required maxlength="128" autocomplete="off"
+                 autocapitalize="none" spellcheck="false">` : ""}
+        <label class="field-label" for="beta-username">${entering ? "Логин" : "Логин или ник"}</label>
+        <input id="beta-username" name="login" required maxlength="32" autocomplete="username"
+               autocapitalize="none" spellcheck="false">
+        <label class="field-label" for="beta-password">${entering ? "Пароль" : "Новый пароль для Mockroom"}</label>
+        <input id="beta-password" name="password" type="password" required maxlength="256"
+               ${entering ? 'autocomplete="current-password"' : 'minlength="12" autocomplete="new-password" aria-describedby="beta-password-hint"'}>
+        ${entering ? "" : '<p id="beta-password-hint" class="beta-password-hint">От 12 символов. Придумай отдельный пароль для Mockroom или сгенерируй его в менеджере паролей.</p>'}
+        <button class="button primary full" type="submit">${submitLabel}</button>
+        <p id="beta-auth-error" role="alert" hidden></p>
       </form>
-      <button class="text-button beta-back" type="button" data-action="logout">Выйти</button>
-    </section>`, "Профиль");
-  $("#display-name").focus();
-  $("#beta-profile").addEventListener("submit", async (event) => {
+      ${mode === "upgrade" ? '<button class="text-button beta-back" type="button" data-action="logout">Выйти</button>' :
+        `<button class="text-button beta-back" type="button" id="beta-switch">${entering ? "У меня есть код" : "Войти с паролем"}</button>`}
+    </section>`, title);
+  const switchMode = $("#beta-switch");
+  switchMode?.addEventListener("click", () => showBetaLogin(entering ? "register" : "login"));
+  $(registering ? "#invite-code" : "#beta-username").focus();
+  $("#beta-auth").addEventListener("submit", async (event) => {
     event.preventDefault();
-    const button = event.currentTarget.querySelector("button");
-    const errorMessage = $("#beta-profile-error");
-    const name = $("#display-name").value.trim();
-    if (!name) {
-      errorMessage.textContent = "Введи имя.";
-      errorMessage.hidden = false;
-      return;
-    }
+    const form = event.currentTarget;
+    const button = form.querySelector("button");
+    const errorMessage = $("#beta-auth-error");
     button.disabled = true;
+    if (switchMode) switchMode.disabled = true;
     errorMessage.hidden = true;
     try {
-      await api("/beta/profile", { method: "PUT", body: { name } });
-      await boot();
+      const path = { login: "/beta/login", register: "/beta/register", upgrade: "/beta/credentials" }[mode];
+      await api(path, { method: mode === "upgrade" ? "PUT" : "POST", body: Object.fromEntries(new FormData(form)) });
+      form.reset();
+      location.reload();
     } catch (error) {
-      if (error.status === 401) { showBetaLogin(); return; }
+      if (mode === "upgrade" && error.status === 401) { showBetaLogin(); return; }
       errorMessage.textContent = error.message;
       errorMessage.hidden = false;
+    } finally {
       button.disabled = false;
+      if (switchMode) switchMode.disabled = false;
     }
   });
 }

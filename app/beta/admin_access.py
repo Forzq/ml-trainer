@@ -1,5 +1,4 @@
 """Password verification and server-side sessions for the beta administrator."""
-import hashlib
 import hmac
 import secrets
 import time
@@ -7,15 +6,11 @@ from contextlib import closing
 from threading import BoundedSemaphore
 
 from app.beta.access import digest
+from app.beta.passwords import password_hash
 from app.beta.quotas import UsageLimit
 
 ADMIN_COOKIE = "__Host-mockroom-admin"
 ADMIN_SESSION_SECONDS = 8 * 60 * 60
-
-
-def password_hash(password, salt):
-    return hashlib.scrypt(password.encode("utf-8"), salt=salt, n=2**15, r=8, p=3,
-                          maxmem=64 * 1024 * 1024, dklen=32)
 
 
 class AdminAccess:

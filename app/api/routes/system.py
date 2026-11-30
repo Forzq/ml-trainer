@@ -22,6 +22,7 @@ def create_router(app, access=None):
             "token": "" if settings.beta_origin else app.state.token,
             "beta": bool(settings.beta_origin),
             "display_name": access.display_name(request.state.owner) if access else None,
+            "participant_login": access.credentials.login_for(request.state.owner) if access else None,
             "ai": settings.ai_enabled,
             "deepgram": bool(settings.deepgram_key), "model": settings.trainer_model_name,
             "whisper": bool(settings.openai_key), "whisper_model": settings.openai_transcription_model,

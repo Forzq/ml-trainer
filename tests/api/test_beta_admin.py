@@ -10,9 +10,8 @@ from app.beta.admin_access import ADMIN_COOKIE, AdminAccess
 from app.core.config import Settings
 from app.questions.catalog import load_cards
 from app.server import create_app
+from test_beta import HEADERS, ORIGIN, registration
 
-ORIGIN = "https://mockroom.dynv6.net"
-HEADERS = {"Origin": ORIGIN, "X-Mockroom-Client": "web"}
 CREDENTIALS = {"login": "admin", "password": "long test-only admin password"}
 
 
@@ -39,7 +38,7 @@ def test_admin_quota_changes_are_private_and_preserve_usage(tmp_path, monkeypatc
     with TestClient(app, base_url=ORIGIN) as operator, closing(TestClient(app, base_url=ORIGIN)) as tester:
         page = operator.get("/admin")
         assert page.status_code == 200 and "frame-ancestors 'none'" in page.headers["content-security-policy"]
-        assert tester.post("/api/beta/redeem", headers=HEADERS, json={"code": code}).status_code == 200
+        assert tester.post("/api/beta/register", headers=HEADERS, json=registration(code)).status_code == 200
         assert tester.put("/api/beta/profile", headers=HEADERS, json={"name": "Алексей"}).status_code == 200
         for endpoint in ("usage", "openrouter"):
             assert tester.get("/api/admin/" + endpoint).status_code == 401
@@ -92,7 +91,7 @@ def test_admin_invites_notes_and_personal_quota_reset(tmp_path, monkeypatch):
     with (TestClient(app, base_url=ORIGIN) as operator,
           closing(TestClient(app, base_url=ORIGIN)) as current,
           closing(TestClient(app, base_url=ORIGIN)) as invited):
-        assert current.post("/api/beta/redeem", headers=HEADERS, json={"code": original}).status_code == 200
+        assert current.post("/api/beta/register", headers=HEADERS, json=registration(original, "current")).status_code == 200
         assert current.get("/api/beta/quota").json()["remaining"] == 9
         assert current.post(notes, headers=HEADERS, json={"text": "private"}).status_code == 401
         assert current.post(reset, headers=HEADERS).status_code == 401
@@ -125,12 +124,12 @@ def test_admin_invites_notes_and_personal_quota_reset(tmp_path, monkeypatch):
         assert row["notes"] == [] and row["registered_at"] is None
         registered = int(time()) - 30
         with monkeypatch.context() as clock:
-            clock.setattr("app.beta.access.time", SimpleNamespace(time=lambda: registered))
-            assert invited.post("/api/beta/redeem", headers=HEADERS, json={"code": code}).status_code == 200
+            clock.setattr("app.beta.credentials.time", SimpleNamespace(time=lambda: registered))
+            assert invited.post("/api/beta/register", headers=HEADERS, json=registration(code, "new-user")).status_code == 200
         assert invited.post("/api/beta/logout", headers=HEADERS).status_code == 200
-        assert invited.post("/api/beta/redeem", headers=HEADERS, json={"code": code}).status_code == 400
+        assert invited.post("/api/beta/register", headers=HEADERS, json=registration(code, "new-user")).status_code == 400
         _, _, replacement = access.issue("", 60, account_id=new_account)
-        assert invited.post("/api/beta/redeem", headers=HEADERS, json={"code": replacement}).status_code == 200
+        assert invited.post("/api/beta/register", headers=HEADERS, json=registration(replacement, "new-user")).status_code == 200
         row = next(item for item in operator.get("/api/admin/usage").json()["accounts"] if item["id"] == new_account)
         assert row["registered_at"] == registered
 
@@ -154,13 +153,13 @@ def test_admin_shared_invitation_accepts_names_from_participants(tmp_path, monke
         code = result.json()["code"]
         assert access.accounts() == []
         for client, name in ((first, "Анна"), (second, "Максим")):
-            assert client.post("/api/beta/redeem", headers=HEADERS, json={"code": code}).status_code == 200
-            assert client.get("/api/config").json()["display_name"] is None
-            assert client.put("/api/beta/profile", headers=HEADERS, json={"name": name}).status_code == 200
-        assert third.post("/api/beta/redeem", headers=HEADERS, json={"code": code}).status_code == 400
+            assert client.post("/api/beta/register", headers=HEADERS, json=registration(code, name)).status_code == 200
+            assert client.get("/api/config").json()["participant_login"] == name.lower()
+        assert third.post("/api/beta/register", headers=HEADERS, json=registration(code, "third")).status_code == 400
         owners = operator.get("/api/admin/usage")
         assert code not in owners.text
         participants = owners.json()["accounts"]
         assert {row["display_name"] for row in participants} == {"Анна", "Максим"}
+        assert {row["login"] for row in participants} == {"анна", "максим"}
         assert len({row["id"] for row in participants}) == 2
         assert all(row["registered_at"] is not None for row in participants)

@@ -2,6 +2,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Event
+from time import time
 from unittest.mock import MagicMock
 
 import httpx
@@ -16,6 +17,19 @@ from app.server import create_app
 
 ORIGIN = "https://mockroom.dynv6.net"
 HEADERS = {"Origin": ORIGIN, "X-Mockroom-Client": "web"}
+PASSWORD = "unique test-only password"
+
+
+def registration(code, login="beta-tester", password=PASSWORD):
+    return {"code": code, "login": login, "password": password}
+
+
+def legacy_session(access, code):
+    with closing(access.connect()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        now = int(time())
+        owner = access.claim_invite(db, code, now)
+        return access.open_session(db, owner, now) if owner else None
 
 
 def settings_at(path, **overrides):
@@ -35,25 +49,25 @@ def test_beta_auth_scopes_all_training_endpoints_and_history(tmp_path, monkeypat
         for path in ["/api/config", "/api/history", "/api/stats", "/api/cards", "/api/avatar"]:
             assert a.get(path).status_code == 401
         assert a.get("/").status_code == a.get("/api/health").status_code == 200
-        assert a.post("/api/beta/redeem", json={"code": first}).status_code == 403
-        assert a.post("/api/beta/redeem", headers=HEADERS | {"Origin": "https://elsewhere.test"},
-                      json={"code": first}).status_code == 403
+        assert a.post("/api/beta/register", json=registration(first, "first")).status_code == 403
+        assert a.post("/api/beta/register", headers=HEADERS | {"Origin": "https://elsewhere.test"},
+                      json=registration(first, "first")).status_code == 403
         assert a.put("/api/beta/profile", headers=HEADERS, json={"name": "Анна"}).status_code == 401
-        response = a.post("/api/beta/redeem", headers=HEADERS, json={"code": first})
+        response = a.post("/api/beta/register", headers=HEADERS, json=registration(first, "first"))
         assert response.status_code == 200
         assert {"secure", "httponly", "samesite=strict"} <= {
             item.strip().lower() for item in response.headers["set-cookie"].split(";")
         }
-        assert b.post("/api/beta/redeem", headers=HEADERS, json={"code": first}).status_code == 400
-        assert b.post("/api/beta/redeem", headers=HEADERS, json={"code": second}).status_code == 200
+        assert b.post("/api/beta/register", headers=HEADERS, json=registration(first, "second")).status_code == 400
+        assert b.post("/api/beta/register", headers=HEADERS, json=registration(second, "second")).status_code == 200
         assert a.get("/api/config").json()["token"] == ""
-        assert a.get("/api/config").json()["display_name"] is None
+        assert a.get("/api/config").json()["display_name"] == "first"
         assert a.put("/api/beta/profile", headers=HEADERS, json={"name": "   "}).status_code == 422
         assert a.put("/api/beta/profile", headers=HEADERS, json={"name": "  Анна   Смирнова  "}).json() == {
             "name": "Анна Смирнова",
         }
         assert a.get("/api/config").json()["display_name"] == "Анна Смирнова"
-        assert b.get("/api/config").json()["display_name"] is None
+        assert b.get("/api/config").json()["display_name"] == "second"
         assert a.post("/api/shutdown", headers=HEADERS).status_code == 404
 
         created = a.post("/api/sessions", headers=HEADERS, json={"count": 1}).json()
@@ -75,8 +89,7 @@ def test_beta_auth_scopes_all_training_endpoints_and_history(tmp_path, monkeypat
         original = a.cookies.get(COOKIE)
         assert a.post("/api/beta/logout", headers=HEADERS).status_code == 200
         assert access.authenticate(original) is None
-        _, _, replacement = access.issue("", 60, account_id=owner)
-        assert a.post("/api/beta/redeem", headers=HEADERS, json={"code": replacement}).status_code == 200
+        assert a.post("/api/beta/login", headers=HEADERS, json={"login": "FIRST", "password": PASSWORD}).status_code == 200
         replacement_token = a.cookies.get(COOKIE)
         assert a.get(url).json()["attempts"][0]["discussion"][0]["message"] == "Мой разбор"
     with TestClient(create_app(settings_at(tmp_path)), base_url=ORIGIN) as restarted:
@@ -93,9 +106,10 @@ def test_invite_can_be_redeemed_only_once_even_concurrently(tmp_path):
     _, invite, revoked = access.issue("Revoked", 60)
     _, _, expired = access.issue("Expired", 0)
     assert access.revoke_invite(invite)
-    assert access.redeem(revoked) is access.redeem(expired) is None
+    assert legacy_session(access, revoked) is legacy_session(access, expired) is None
     with ThreadPoolExecutor(max_workers=2) as executor:
-        assert sum(bool(token) for token in executor.map(access.redeem, (code, code))) == 1
+        tokens = list(executor.map(lambda code: legacy_session(access, code), (code, code)))
+        assert sum(bool(token) for token in tokens) == 1
 
 
 def test_shared_invite_capacity_is_atomic_and_creates_separate_accounts(tmp_path):
@@ -103,21 +117,21 @@ def test_shared_invite_capacity_is_atomic_and_creates_separate_accounts(tmp_path
     _, code = access.issue_shared(3, 60)
     assert access.accounts() == []
     with ThreadPoolExecutor(max_workers=8) as executor:
-        tokens = list(filter(None, executor.map(access.redeem, [code] * 8)))
+        tokens = list(filter(None, executor.map(lambda code: legacy_session(access, code), [code] * 8)))
     owners = {access.authenticate(token) for token in tokens}
     assert len(tokens) == len(owners) == 3
     assert {account for account, _, _ in access.accounts()} == owners
     assert set(access.registration_times()) == owners
     assert access.display_names() == {}
-    assert access.redeem(code) is None
+    assert legacy_session(access, code) is None
 
     identifier, partial = access.issue_shared(2, 60)
-    first = access.redeem(partial)
+    first = legacy_session(access, partial)
     assert first and access.revoke_invite(identifier)
-    assert access.redeem(partial) is None
+    assert legacy_session(access, partial) is None
     assert access.authenticate(first)
     _, expired = access.issue_shared(1, 0)
-    assert access.redeem(expired) is None
+    assert legacy_session(access, expired) is None
 
 
 def test_beta_daily_provider_limit_blocks_before_synthesis(tmp_path, monkeypatch):
@@ -136,10 +150,10 @@ def test_beta_daily_provider_limit_blocks_before_synthesis(tmp_path, monkeypatch
     with TestClient(app, base_url=ORIGIN) as client:
         quotas = BetaAccess(tmp_path / "beta.sqlite3").quotas
         monkeypatch.setattr(app.state.speech, "synthesize", synthesize)
-        assert client.post("/api/beta/redeem", headers=HEADERS, json={"code": first}).status_code == 200
+        assert client.post("/api/beta/register", headers=HEADERS, json=registration(first, "first")).status_code == 200
         assert client.post("/api/speech", headers=HEADERS, json={"text": "first"}).status_code == 200
         with closing(TestClient(app, base_url=ORIGIN)) as other:
-            assert other.post("/api/beta/redeem", headers=HEADERS, json={"code": second}).status_code == 200
+            assert other.post("/api/beta/register", headers=HEADERS, json=registration(second, "second")).status_code == 200
             blocked = other.post("/api/speech", headers=HEADERS, json={"text": "second"})
             quotas.set_provider_limit(GLOBAL, 3)
             quotas.set_provider_limit(account_subject(first_id), 1)
@@ -177,7 +191,7 @@ def test_beta_evaluates_different_sessions_concurrently(tmp_path, monkeypatch):
         rows = []
         for label, client in (("first", first), ("second", second)):
             _, _, code = access.issue(label, 60)
-            assert client.post("/api/beta/redeem", headers=HEADERS, json={"code": code}).status_code == 200
+            assert client.post("/api/beta/register", headers=HEADERS, json=registration(code, label)).status_code == 200
             session = client.post("/api/sessions", headers=HEADERS, json={"count": 1}).json()
             rows.append(("/api/sessions/" + session["id"] + "/answer",
                          {"question_id": session["question"]["id"], "answer": label}))
@@ -210,7 +224,7 @@ def test_beta_full_capacity_rejects_without_using_quota_while_audio_streams(tmp_
 
     with TestClient(app, base_url=ORIGIN) as client:
         _, _, code = access.issue("Audio listener", 60)
-        assert client.post("/api/beta/redeem", headers=HEADERS, json={"code": code}).status_code == 200
+        assert client.post("/api/beta/register", headers=HEADERS, json=registration(code)).status_code == 200
         monkeypatch.setattr(app.state.speech, "stream", stream)
         with ThreadPoolExecutor(max_workers=2) as executor:
             body = {"text": "stream", "stream": True}
@@ -271,7 +285,7 @@ def test_beta_checks_input_with_one_trainer_request(tmp_path, monkeypatch):
         provider_context.__enter__.return_value.post.side_effect = provider
         monkeypatch.setattr("app.integrations.openrouter.httpx.Client", lambda **_: provider_context)
         assert client.get("/api/beta/quota").status_code == 401
-        assert client.post("/api/beta/redeem", headers=HEADERS, json={"code": code}).status_code == 200
+        assert client.post("/api/beta/register", headers=HEADERS, json=registration(code)).status_code == 200
         state = client.post("/api/sessions", headers=HEADERS, json={"count": 1}).json()
         endpoint = f"/api/sessions/{state['id']}"
         question = {"question_id": state["question"]["id"]}

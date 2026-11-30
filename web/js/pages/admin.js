@@ -51,13 +51,16 @@ function showLogin() {
 function renderAccounts() {
   const query = byId("search").value.trim().toLowerCase();
   const rows = document.createDocumentFragment();
-  const matching = accounts.filter(({ label, display_name, id }) =>
-    [label, display_name, id].some((value) => value?.toLowerCase().includes(query)));
+  const matching = accounts.filter(({ label, display_name, login, id }) =>
+    [label, display_name, login, id].some((value) => value?.toLowerCase().includes(query)));
   for (const account of matching) {
     const row = byId("account-row").content.cloneNode(true);
     const find = (name) => row.querySelector(name);
     const name = account.display_name || account.label || "Без имени";
     find(".account-name").textContent = name;
+    const login = find(".account-login");
+    login.hidden = !account.login || account.login === name.toLowerCase();
+    login.textContent = account.login ? "Логин " + account.login : "";
     const label = find(".account-label");
     label.hidden = !account.display_name || !account.label || account.label === name;
     label.textContent = account.label;

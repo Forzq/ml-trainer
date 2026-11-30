@@ -41,10 +41,14 @@
   color: var(--ink);
 }
 
-#beta-login-error,
-#beta-profile-error {
+#beta-auth-error {
   margin: 14px 0 0;
   color: var(--ink);
+}
+
+.beta-password-hint {
+  margin: -6px 0 16px;
+  font-size: 12px;
 }
 
 .beta-sign-in .beta-back {
