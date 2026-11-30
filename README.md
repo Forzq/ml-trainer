@@ -4,6 +4,8 @@
 
 **569 вопросов · 6 направлений · Junior / Middle / Senior · Windows desktop**
 
+[Авторские права · все права сохранены](COPYRIGHT.md)
+
 ![Главная страница ML Trainer](docs/images/home.png)
 
 <details>
