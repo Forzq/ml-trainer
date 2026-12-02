@@ -56,6 +56,8 @@ def sample_cards(bank, count, seed, excluded):
     selected = []
     for group, cards in sorted(groups.items()):
         available = sorted((card for card in cards if card["id"] not in excluded), key=lambda card: card["id"])
+        if quotas[group] > len(available):
+            raise ValueError(f"Too few unaudited cards in {group}: need {quotas[group]}, have {len(available)}")
         selected.extend(rng.sample(available, k=quotas[group]))
     rng.shuffle(selected)
     return selected
@@ -145,7 +147,7 @@ def poll_batch(client, name, batch_id):
         time.sleep(20)
 
 
-def get_batch(client, state_dir, name, jobs):
+def get_batch(client, state_dir, name, jobs, *, allow_submit):
     result_path = state_dir / f"{name}-result.json"
     if result_path.exists():
         return read_json(result_path)
@@ -158,6 +160,8 @@ def get_batch(client, state_dir, name, jobs):
         if state["payload_sha256"] != payload_hash:
             raise RuntimeError(f"{name} request contents differ from the submitted batch")
     else:
+        if not allow_submit:
+            raise RuntimeError(f"No previously submitted batch for {name}; collection mode cannot submit requests")
         batch = checked_json(client.post(BATCH_URL, json=payload))
         state = {"id": batch["id"], "payload_sha256": payload_hash}
         write_json(state_path, state)
@@ -190,19 +194,19 @@ def parse_batch(batch, jobs):
     return values, failures
 
 
-def run_phase(settings, state_dir, name, jobs, after_initial=None):
+def run_phase(settings, state_dir, name, jobs, after_initial=None, *, allow_submit=True):
     headers = {"Authorization": f"Bearer {settings.completion_key}"}
     with httpx.Client(timeout=40, headers=headers, proxy=settings.completion_proxy) as client:
-        batch = get_batch(client, state_dir, name, jobs)
+        batch = get_batch(client, state_dir, name, jobs, allow_submit=allow_submit)
         results, failures = parse_batch(batch, jobs)
         batches = [batch]
-        if failures:
+        if failures and (allow_submit or (state_dir / f"{name}-retry-submitted.json").exists()):
             if after_initial is not None:
                 after_initial(results)
             retry = {job_id: ({**body, "max_tokens": body["max_tokens"] + 1500}, parse)
                      for job_id, (body, parse) in jobs.items() if job_id in failures}
             write_json(state_dir / f"{name}-initial-errors.json", failures)
-            retry_batch = get_batch(client, state_dir, f"{name}-retry", retry)
+            retry_batch = get_batch(client, state_dir, f"{name}-retry", retry, allow_submit=allow_submit)
             recovered, failures = parse_batch(retry_batch, retry)
             results.update(recovered)
             batches.append(retry_batch)
@@ -289,9 +293,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--percent", type=int, default=30, choices=range(1, 101), metavar="1–100")
     parser.add_argument("--seed", type=int, default=20261202)
+    parser.add_argument("--exclude-manifest", type=Path, action="append", default=[],
+                        help="Skip question IDs from an earlier audit manifest. Can be repeated.")
     parser.add_argument("--output", type=Path, required=True)
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--run", action="store_true", help="Submit and follow paid batch requests")
+    actions.add_argument("--collect-only", action="store_true", help="Poll existing batches without submitting or retrying requests")
     actions.add_argument("--report-only", action="store_true", help="Regenerate Markdown from archived results")
     args = parser.parse_args()
     if args.report_only:
@@ -299,8 +306,9 @@ def main():
         return
     bank = load_cards()
     count = (len(bank) * args.percent + 99) // 100
-    excluded = PILOT_IDS if args.percent < 75 else set()
-    cards = sample_cards(bank, count, args.seed, excluded)
+    pilot_ids = PILOT_IDS if args.percent < 75 else set()
+    previous_ids = {question_id for path in args.exclude_manifest for question_id in read_json(path)["question_ids"]}
+    cards = sample_cards(bank, count, args.seed, pilot_ids | previous_ids)
     args.output.mkdir(parents=True, exist_ok=True)
     state_dir = ROOT / "logs/bank-audit-batch" / args.output.name
     state_dir.mkdir(parents=True, exist_ok=True)
@@ -308,7 +316,7 @@ def main():
     manifest = {
         "bank_size": len(bank), "requested_percent": args.percent, "sample_size": len(cards),
         "seed": args.seed, "sampling": "proportional largest-remainder by topic and level",
-        "excluded_pilot_ids": sorted(excluded), "question_ids": [card["id"] for card in cards],
+        "excluded_pilot_ids": sorted(pilot_ids), "question_ids": [card["id"] for card in cards],
         "strata": [{"topic": topic, "level": level, "count": n}
                    for (topic, level), n in sorted(Counter((c["topic_id"], c["level"]) for c in cards).items())],
         "bank_sha256": digest(bank), "sample_sha256": digest(cards), "model_requested": MODEL,
@@ -316,12 +324,14 @@ def main():
         "planned_jobs": {"wording": len(wording_jobs), "rubric": len(wording_jobs), "scoring": count},
         "provenance": "automated Sonnet audit of synthetic answers; scoring uses the Mockroom prompt with Sonnet",
     }
+    if args.exclude_manifest:
+        manifest["excluded_previous_ids"] = sorted(previous_ids)
     manifest_path = args.output / "manifest.json"
     if manifest_path.exists() and read_json(manifest_path) != manifest:
         raise SystemExit("The output directory contains another audit plan")
     write_json(manifest_path, manifest)
     print(f"Sample {count}/{len(bank)}, planned jobs {manifest['planned_jobs']}", flush=True)
-    if not args.run:
+    if not (args.run or args.collect_only):
         return
 
     key = os.getenv("openrouter_audit_key") or os.getenv("OPENROUTER_AUDIT_API_KEY")
@@ -336,7 +346,8 @@ def main():
             jobs = {"rubric": grouped_jobs(f"rubric{suffix}", rows, RUBRIC_PROMPT, RubricBatch, 3650),
                     "scoring": scoring_jobs(settings, cohort, answers)}
             for phase, phase_jobs in jobs.items():
-                review_futures[phase].append(pool.submit(run_phase, settings, state_dir, phase + suffix, phase_jobs))
+                review_futures[phase].append(pool.submit(run_phase, settings, state_dir, phase + suffix, phase_jobs,
+                                                         allow_submit=args.run))
 
         ready_ids = set()
 
@@ -347,7 +358,7 @@ def main():
                 schedule_reviews([c for c in cards if str(c["id"]) in answers], answers, "-ready")
 
         wording_results, wording_failures, wording_batches = run_phase(
-            settings, state_dir, "wording", wording_jobs, after_initial=schedule_ready)
+            settings, state_dir, "wording", wording_jobs, after_initial=schedule_ready, allow_submit=args.run)
         wording = flatten(wording_results)
         write_json(state_dir / "wording.json", wording)
         if wording_failures:
