@@ -7,17 +7,16 @@ const loginForm = byId("login");
 const number = new Intl.NumberFormat("ru");
 const usd = new Intl.NumberFormat("ru", { style: "currency", currency: "USD" });
 const date = new Intl.DateTimeFormat("ru", { dateStyle: "medium", timeStyle: "short" });
-let accounts = [];
 let busy = false;
-const openNotes = new Set();
-const noteDrafts = new Map();
+const adminFetch = createSessionFetch("/api/admin");
+const adminAccounts = setupAdminAccounts();
 
 async function adminApi(path, method = "GET", data) {
-  const response = await fetch("/api/admin/" + path, {
+  const response = await adminFetch("/api/admin/" + path, {
     method,
     headers: { "Content-Type": "application/json", "X-Mockroom-Client": "web" },
     body: data === undefined ? undefined : JSON.stringify(data),
-  });
+  }, { renew: path !== "login" });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     const error = new Error(typeof result.detail === "string" ? result.detail : "Не удалось выполнить запрос.");
@@ -35,82 +34,20 @@ function message(id, text, error = false) {
 }
 
 function showLogin() {
-  accounts = [];
-  openNotes.clear();
-  noteDrafts.clear();
+  adminAccounts.clear();
   byId("invite-output").value = "";
   byId("invite-result").hidden = true;
   byId("new-invite").reset();
-  byId("accounts").replaceChildren();
   dashboard.hidden = true;
   signIn.hidden = false;
   loginForm.reset();
   loginForm.elements.login.focus();
 }
 
-function renderAccounts() {
-  const query = byId("search").value.trim().toLowerCase();
-  const rows = document.createDocumentFragment();
-  const matching = accounts.filter(({ label, display_name, login, id }) =>
-    [label, display_name, login, id].some((value) => value?.toLowerCase().includes(query)));
-  for (const account of matching) {
-    const row = byId("account-row").content.cloneNode(true);
-    const find = (name) => row.querySelector(name);
-    const name = account.display_name || account.label || "Без имени";
-    find(".account-name").textContent = name;
-    const login = find(".account-login");
-    login.hidden = !account.login || account.login === name.toLowerCase();
-    login.textContent = account.login ? "Логин " + account.login : "";
-    const label = find(".account-label");
-    label.hidden = !account.display_name || !account.label || account.label === name;
-    label.textContent = account.label;
-    const state = account.active ? (account.limit === 0 ? "На паузе" : "Активен") : "Отключён";
-    find(".account-state").textContent = state + " · " + (account.custom ? "своя квота" : "по умолчанию");
-    find(".account-registration").textContent = account.registered_at == null
-      ? "Ожидает входа" : "Регистрация " + date.format(account.registered_at * 1000);
-    find(".account-id").textContent = account.id;
-    find(".account-used").textContent = number.format(account.used);
-    find(".account-remaining").textContent = number.format(account.remaining);
-    const form = find("form");
-    form.dataset.account = account.id;
-    form.elements.maximum.value = account.limit;
-    form.elements.maximum.setAttribute("aria-label", "Квота участника " + name);
-    form.elements.reset.hidden = !account.custom;
-    const resetUsage = find(".reset-usage");
-    resetUsage.dataset.account = account.id;
-    resetUsage.disabled = account.used === 0;
-    const notes = find(".account-notes");
-    notes.open = openNotes.has(account.id);
-    notes.querySelector("summary").textContent = `Заметки (${account.notes.length})`;
-    notes.addEventListener("toggle", () => {
-      if (notes.open) openNotes.add(account.id);
-      else openNotes.delete(account.id);
-    });
-    const noteForm = find(".note-form");
-    noteForm.dataset.account = account.id;
-    noteForm.elements.text.value = noteDrafts.get(account.id) || "";
-    noteForm.elements.text.addEventListener("input", () => noteDrafts.set(account.id, noteForm.elements.text.value));
-    const notesList = find(".notes-list");
-    for (const note of account.notes) {
-      const entry = document.createElement("li");
-      const stamp = document.createElement("time");
-      stamp.textContent = date.format(new Date(note.created_at * 1000));
-      const content = document.createElement("p");
-      content.textContent = note.text;
-      entry.append(stamp, content);
-      notesList.append(entry);
-    }
-    rows.append(row);
-  }
-  byId("accounts").replaceChildren(rows);
-  byId("empty").hidden = matching.length > 0;
-}
-
 function render(data) {
   signIn.hidden = true;
   dashboard.hidden = false;
-  accounts = data.accounts;
-  renderAccounts();
+  adminAccounts.render(data.accounts);
   byId("global-remaining").textContent = number.format(data.global.remaining);
   byId("global-usage").textContent = "Осталось · использовано " + number.format(data.global.used) + " из " +
     number.format(data.global.limit);
@@ -148,16 +85,16 @@ async function refreshBudget() {
   }
 }
 
-async function action(button, operation) {
+async function action(button, operation, statusId = "status") {
   if (busy) return;
   busy = true;
   button.disabled = true;
-  message("status", "");
+  message(statusId, "");
   try {
     await operation();
   } catch (error) {
     if (error.status === 401) showLogin();
-    message(dashboard.hidden ? "login-error" : "status", error.message, true);
+    message(dashboard.hidden ? "login-error" : statusId, error.message, true);
   } finally {
     busy = false;
     button.disabled = false;
@@ -189,34 +126,20 @@ byId("logout").addEventListener("click", (event) => void action(event.currentTar
   message("login-error", "");
   showLogin();
 }));
-byId("search").addEventListener("input", renderAccounts);
+
+function updateLimit(target, accountId, maximum) {
+  return adminApi("limits", "PUT", { target, account_id: accountId, maximum });
+}
 
 function saveLimit(form, maximum, button) {
   return action(button, async () => {
-    const data = await adminApi("limits", "PUT", {
-      target: form.dataset.target,
-      account_id: form.dataset.account || null,
-      maximum,
-    });
-    render(data);
+    render(await updateLimit(form.dataset.target, null, maximum));
     message("status", maximum === null ? "Квота сброшена." : "Квота сохранена.");
   });
 }
 
 dashboard.addEventListener("submit", (event) => {
   const form = event.target;
-  if (form.matches(".note-form")) {
-    event.preventDefault();
-    void action(form.querySelector("button"), async () => {
-      const account = form.dataset.account;
-      const data = await adminApi(`accounts/${account}/notes`, "POST", { text: form.elements.text.value });
-      noteDrafts.delete(account);
-      openNotes.add(account);
-      render(data);
-      message("status", "Заметка добавлена.");
-    });
-    return;
-  }
   if (!form.dataset.target) return;
   event.preventDefault();
   void saveLimit(form, form.elements.maximum.value, form.querySelector("button[type=submit]"));
@@ -224,11 +147,6 @@ dashboard.addEventListener("submit", (event) => {
 dashboard.addEventListener("click", (event) => {
   const button = event.target.closest("button[name=reset]");
   if (button) void saveLimit(button.form, null, button);
-  const resetUsage = event.target.closest(".reset-usage");
-  if (resetUsage) void action(resetUsage, async () => {
-    render(await adminApi(`accounts/${resetUsage.dataset.account}/reset-usage`, "POST"));
-    message("status", "Расход участника за сегодня обнулён.");
-  });
 });
 
 byId("new-invite").addEventListener("submit", (event) => {

@@ -1,7 +1,4 @@
-.settings-page {
-  max-width: 980px;
-  margin-inline: auto;
-}
+.settings-page { font-size: 15px; }
 .settings-page [hidden] { display: none; }
 .settings-page .page-title {
   display: flex;
@@ -9,39 +6,49 @@
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  margin-bottom: 24px;
+  margin-bottom: clamp(24px, 2vw, 32px);
 }
-.settings-page .page-title h1 { margin: 0; }
+.settings-page .page-title h1 { margin: 0; font-size: clamp(28px, 2.15vw, 38px); }
 .settings-grid, .settings-connections {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 16px;
+  gap: clamp(16px, 1.35vw, 24px);
 }
 .settings-column {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: clamp(16px, 1.35vw, 24px);
   min-width: 0;
 }
 .settings-card {
   min-width: 0;
-  padding: 22px;
+  padding: clamp(16px, 1.75vw, 30px);
   border: 1px solid var(--line);
   border-radius: 14px;
   background: var(--surface);
 }
 .settings-card h2 {
-  margin: 0 0 16px;
-  font-size: 18px;
-  letter-spacing: -.25px;
+  margin: 0 0 clamp(16px, 1.2vw, 22px);
+  font-size: clamp(20px, 1.45vw, 24px);
+  letter-spacing: -.35px;
 }
-.settings-card select { font-size: 13px; }
-.settings-card .auto-speech-label, .settings-card .avatar-visible-label { font-size: 13px; }
-.settings-card .voice-preview { margin-top: 16px; }
+.settings-page .field-label, .settings-page .settings-details, .settings-page .settings-details summary { font-size: 14px; }
+.settings-page .settings-details code, .settings-page .settings-details pre { font-size: 13px; }
+.settings-card select { min-height: 48px; font-size: 15px; }
+.settings-card .auto-speech-label, .settings-card .avatar-visible-label { font-size: 15px; }
+.settings-card input[type="checkbox"] { width: 17px; height: 17px; flex-shrink: 0; }
+.settings-card .avatar-credit { font-size: 12px; }
+.settings-card .voice-preview { margin-top: 18px; }
+.settings-page .button { min-height: 44px; padding: 10px 15px; font-size: 14px; }
+.settings-page .account-identity .profile-avatar { width: clamp(52px, 4vw, 64px); height: clamp(52px, 4vw, 64px); }
+.settings-page .account-identity strong { font-size: 17px; }
 .settings-wide { grid-column: 1 / -1; }
-.settings-connections { gap: 10px; }
-.settings-connections .connection { margin: 0; flex-wrap: wrap; gap: 8px 14px; }
+.settings-connections { gap: 14px; }
+.settings-connections .connection { margin: 0; padding: 16px 18px; flex-wrap: wrap; gap: 8px 14px; }
 .settings-connections .connection > div { flex: 1 1 7rem; }
+.settings-connections .connection strong { font-size: 15px; }
+.settings-connections .connection small { font-size: 13px; }
+.settings-connections .connection > span { font-size: 12px; }
 .settings-details { margin-bottom: 0; }
 .settings-actions {
   display: flex;
@@ -50,12 +57,12 @@
   gap: 12px;
   margin-block-start: 24px;
 }
-.settings-actions .shutdown-button { margin: 0; padding: 8px 0; font-size: 12px; }
+.settings-actions .shutdown-button { margin: 0; padding: 8px 0; font-size: 14px; }
 
 @media (max-width: 950px) {
   .settings-grid { grid-template-columns: 1fr; }
 }
 @media (max-width: 650px) {
-  .settings-card { padding: 16px; }
   .settings-connections { grid-template-columns: 1fr; }
+  .settings-connections .connection { padding: 12px 14px; }
 }

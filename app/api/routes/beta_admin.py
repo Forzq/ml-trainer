@@ -6,14 +6,18 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field, SecretStr, ValidationError
 from starlette.concurrency import run_in_threadpool
 
+from app.api.session_cookies import clear_session, set_session
 from app.beta.access import digest
-from app.beta.admin_access import ADMIN_COOKIE, ADMIN_SESSION_SECONDS
+from app.beta.admin_access import ADMIN_COOKIE, ADMIN_REFRESH_COOKIE
 from app.beta.quotas import DEFAULT_ACCOUNT, GLOBAL, account_subject
 from app.core.build_info import current_build
 from app.core.config import ROOT
 from app.integrations.openrouter import current_key_budget
 
 ADMIN_LOGIN = "/api/admin/login"
+ADMIN_REFRESH = "/api/admin/refresh"
+ADMIN_LOGOUT = "/api/admin/logout"
+ADMIN_PUBLIC_POSTS = (ADMIN_LOGIN, ADMIN_REFRESH, ADMIN_LOGOUT)
 ADMIN_CSP = ("default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; "
              "connect-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'")
 
@@ -27,6 +31,10 @@ class DailyLimit(BaseModel):
     target: Literal["global", "default", "account"]
     account_id: str | None = Field(default=None, pattern=r"^[a-f0-9]{32}$")
     maximum: int | None = Field(ge=0, le=2**63 - 1)
+
+
+class UnlimitedQuota(BaseModel):
+    enabled: bool = Field(strict=True)
 
 
 class AccountNote(BaseModel):
@@ -58,12 +66,14 @@ def usage_status(access, settings):
         "default_limit": default,
         "reset_at": reset,
         "accounts": [
-            {"id": identifier, "label": label, "display_name": names.get(identifier), "login": logins.get(identifier),
-             "registered_at": registrations.get(identifier),
-             "active": bool(active), "used": count,
-             "limit": limit, "custom": custom, "notes": notes.get(identifier, []),
-             "remaining": min(max(0, limit - count), remaining) if active else 0}
-            for identifier, label, active, count, limit, custom in accounts
+            {"id": account.id, "label": account.label, "display_name": names.get(account.id),
+             "login": logins.get(account.id), "registered_at": registrations.get(account.id),
+             "active": account.active, "used": account.used, "limit": account.limit,
+             "custom": account.custom, "unlimited": account.unlimited, "outside_quota": account.outside_quota,
+             "notes": notes.get(account.id, []),
+             "remaining": (None if account.unlimited else min(max(0, account.limit - account.used), remaining))
+             if account.active else 0}
+            for account in accounts
         ],
     }
 
@@ -86,18 +96,22 @@ def create_router(access, administrator, settings):
             body = Credentials.model_validate_json(await request.body())
         except ValidationError:
             raise HTTPException(422, "Введи логин и пароль.") from None
-        token = await run_in_threadpool(administrator.login, body.login, body.password.get_secret_value())
-        if token is None:
+        tokens = await run_in_threadpool(administrator.login, body.login, body.password.get_secret_value())
+        if tokens is None:
             raise HTTPException(401, "Неверный логин или пароль.")
-        response.set_cookie(ADMIN_COOKIE, token, max_age=ADMIN_SESSION_SECONDS,
-                            secure=True, httponly=True, samesite="strict")
-        return {"ok": True}
+        return set_session(response, ADMIN_COOKIE, ADMIN_REFRESH_COOKIE, tokens)
 
-    @router.post("/api/admin/logout")
+    @router.post(ADMIN_REFRESH)
+    def refresh(request: Request, response: Response):
+        tokens = administrator.refresh(request.cookies.get(ADMIN_COOKIE), request.cookies.get(ADMIN_REFRESH_COOKIE))
+        if tokens is None:
+            raise HTTPException(401, "Войди как администратор.")
+        return set_session(response, ADMIN_COOKIE, ADMIN_REFRESH_COOKIE, tokens)
+
+    @router.post(ADMIN_LOGOUT)
     def logout(request: Request, response: Response):
-        administrator.logout(request.cookies[ADMIN_COOKIE])
-        response.delete_cookie(ADMIN_COOKIE, secure=True, httponly=True, samesite="strict")
-        return {"ok": True}
+        administrator.logout(request.cookies.get(ADMIN_COOKIE), request.cookies.get(ADMIN_REFRESH_COOKIE))
+        return clear_session(response, ADMIN_COOKIE, ADMIN_REFRESH_COOKIE)
 
     @router.get("/api/admin/usage")
     def usage():
@@ -120,6 +134,12 @@ def create_router(access, administrator, settings):
     @router.post("/api/admin/accounts/{account_id}/reset-usage")
     def reset_usage(account_id: str = Path(pattern=r"^[a-f0-9]{32}$")):
         if not access.quotas.reset_account_usage(account_id):
+            raise HTTPException(404, "Участник не найден.")
+        return usage_status(access, settings)
+
+    @router.put("/api/admin/accounts/{account_id}/unlimited")
+    def set_unlimited(body: UnlimitedQuota, account_id: str = Path(pattern=r"^[a-f0-9]{32}$")):
+        if not access.quotas.set_unlimited(account_id, body.enabled):
             raise HTTPException(404, "Участник не найден.")
         return usage_status(access, settings)
 

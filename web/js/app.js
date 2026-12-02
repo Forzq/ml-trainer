@@ -121,6 +121,7 @@ document.addEventListener("click", async (event) => {
     else if (action === "topic") showStart(target.dataset.topic);
     else if (["home", "library", "history"].includes(action)) location.hash = action;
     else if (action === "settings") openSettings("connections");
+    else if (action === "account-settings") openSettings("account");
     else if (action === "avatar-settings") openSettings("avatar");
     else if (action === "preview-voice") {
       const intro = trainerVoice() === "male" ? "Я подготовил вопрос" : "Я подготовила вопрос";

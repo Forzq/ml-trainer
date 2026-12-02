@@ -7,12 +7,66 @@ from fastapi.testclient import TestClient
 
 from app.beta.access import BetaAccess
 from app.beta.admin_access import ADMIN_COOKIE, AdminAccess
+from app.beta.quotas import account_subject
 from app.core.config import Settings
 from app.questions.catalog import load_cards
 from app.server import create_app
-from test_beta import HEADERS, ORIGIN, registration
+from test_beta import HEADERS, ORIGIN, registration, settings_at
 
 CREDENTIALS = {"login": "admin", "password": "long test-only admin password"}
+
+
+def test_admin_can_exempt_one_account_from_daily_quotas(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.storage.store.load_cards", lambda: load_cards()[:1])
+    monkeypatch.setattr("app.api.application.evaluate", lambda *args, **kwargs: {
+        "score": 85, "feedback": "OK", "mode": "ai",
+    })
+    settings = settings_at(tmp_path, tts_provider="fish", fish_key="test-only",
+                           openrouter_key="test-only", model="test-model", beta_total_daily_limit=1)
+    app = create_app(settings)
+    access = BetaAccess(tmp_path / "beta.sqlite3")
+    AdminAccess(access.connect).set_credentials(**CREDENTIALS)
+    owner, _, invite = access.issue("Exempt candidate", 60)
+    _, _, other_invite = access.issue("Normal candidate", 60)
+    access.quotas.set_provider_limit(account_subject(owner), 1)
+    endpoint = f"/api/admin/accounts/{owner}/unlimited"
+    speech = {"text": "Test audio"}
+
+    async def synthesize(text, tone, *, voice):
+        return b"audio"
+
+    with (TestClient(app, base_url=ORIGIN) as operator,
+          closing(TestClient(app, base_url=ORIGIN)) as member,
+          closing(TestClient(app, base_url=ORIGIN)) as other):
+        monkeypatch.setattr(app.state.speech, "synthesize", synthesize)
+        assert operator.post("/api/admin/login", headers=HEADERS, json=CREDENTIALS).status_code == 200
+        assert member.post("/api/beta/register", headers=HEADERS, json=registration(invite)).status_code == 200
+        assert other.post("/api/beta/register", headers=HEADERS, json=registration(other_invite, "other")).status_code == 200
+        assert member.post("/api/speech", headers=HEADERS, json=speech).status_code == 200
+        assert member.post("/api/speech", headers=HEADERS, json=speech).status_code == 429
+        assert member.put(endpoint, headers=HEADERS, json={"enabled": True}).status_code == 401
+        assert operator.put(endpoint, json={"enabled": True}).status_code == 403
+
+        assert operator.put(endpoint, headers=HEADERS, json={"enabled": True}).status_code == 200
+        assert member.get("/api/beta/quota").json()["unlimited"] is True
+        assert other.get("/api/beta/quota").json()["remaining"] == 0
+        assert member.post("/api/speech", headers=HEADERS, json=speech).status_code == 200
+        session = member.post("/api/sessions", headers=HEADERS, json={"count": 1}).json()
+        answer = {"question_id": session["question"]["id"], "answer": "Мой ответ по машинному обучению."}
+        assert member.post(f"/api/sessions/{session['id']}/answer", headers=HEADERS, json=answer).status_code == 200
+        assert other.post("/api/speech", headers=HEADERS, json=speech).status_code == 429
+        usage = operator.get("/api/admin/usage").json()
+        assert usage["global"] == {"used": 1, "limit": 1, "remaining": 0}
+        row = next(item for item in usage["accounts"] if item["id"] == owner)
+        assert (row["used"], row["outside_quota"], row["remaining"], row["unlimited"]) == (1, 2, None, True)
+
+        assert operator.put("/api/admin/limits", headers=HEADERS,
+                            json={"target": "global", "maximum": 3}).status_code == 200
+        result = operator.put(endpoint, headers=HEADERS, json={"enabled": False}).json()
+        row = next(item for item in result["accounts"] if item["id"] == owner)
+        assert (row["limit"], row["used"], row["outside_quota"], row["remaining"]) == (1, 1, 2, 0)
+        assert member.post("/api/speech", headers=HEADERS, json=speech).status_code == 429
+        assert other.post("/api/speech", headers=HEADERS, json=speech).status_code == 200
 
 
 def test_admin_quota_changes_are_private_and_preserve_usage(tmp_path, monkeypatch):

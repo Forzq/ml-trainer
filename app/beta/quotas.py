@@ -1,11 +1,25 @@
 """Persistent beta quotas with fixed windows and atomic reservations."""
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
+from dataclasses import dataclass
 
 DAY_SECONDS = 86400
 PROVIDER_SCOPE = "provider"
+OUTSIDE_QUOTA_SCOPE = "provider-outside-quota"
 GLOBAL = "global"
 DEFAULT_ACCOUNT = "default-account"
+
+
+@dataclass(frozen=True)
+class AccountUsage:
+    id: str
+    label: str
+    active: bool
+    used: int
+    limit: int
+    custom: bool
+    unlimited: bool
+    outside_quota: int
 
 
 class UsageLimit(Exception):
@@ -34,30 +48,65 @@ class BetaQuotas:
                 CREATE TABLE IF NOT EXISTS beta_daily_limits (
                     subject TEXT PRIMARY KEY, maximum INTEGER NOT NULL CHECK(maximum >= 0)
                 );
+                CREATE TABLE IF NOT EXISTS beta_unlimited_accounts (
+                    account_id TEXT PRIMARY KEY REFERENCES accounts(id)
+                );
             """)
 
     def consume_provider(self, account_id, account_limit, total_limit):
-        self.consume(PROVIDER_SCOPE, [(account_subject(account_id), account_limit), (GLOBAL, total_limit)],
-                     window=DAY_SECONDS, message="Достигнут дневной лимит запросов. Попробуй завтра.")
+        subject = account_subject(account_id)
+        with self._usage_window(DAY_SECONDS) as (db, now, end):
+            if self._is_unlimited(db, account_id):
+                self._increment(db, OUTSIDE_QUOTA_SCOPE, subject, end)
+                return
+            limits = [(subject, self._provider_limit(db, subject, account_limit)),
+                      (GLOBAL, self._provider_limit(db, GLOBAL, total_limit))]
+            self._reserve(db, PROVIDER_SCOPE, limits, end, end - now,
+                          "Достигнут дневной лимит запросов. Попробуй завтра.")
 
     def consume(self, scope, limits, *, window, message):
         """Reserve one unit from every applicable bucket in a single transaction."""
+        with self._usage_window(window) as (db, now, end):
+            self._reserve(db, scope, limits, end, end - now, message)
+
+    @contextmanager
+    def _usage_window(self, window):
         with closing(self.connect()) as db, db:
             db.execute("BEGIN IMMEDIATE")
             now = int(time.time())
             end = window_end(now, window)
             db.execute("DELETE FROM usage WHERE expires_at<=?", (now,))
-            for subject, limit in limits:
-                if scope == PROVIDER_SCOPE:
-                    limit = self._provider_limit(db, subject, limit)
-                row = db.execute("SELECT count FROM usage WHERE scope=? AND subject=? AND expires_at=?",
-                                 (scope, subject, end)).fetchone()
-                if (row[0] if row else 0) >= limit:
-                    raise UsageLimit(message, end - now)
-                db.execute("""
-                    INSERT INTO usage VALUES (?,?,?,1)
-                    ON CONFLICT(scope, subject, expires_at) DO UPDATE SET count=count+1
-                """, (scope, subject, end))
+            yield db, now, end
+
+    def _reserve(self, db, scope, limits, end, retry_after, message):
+        for subject, limit in limits:
+            row = db.execute("SELECT count FROM usage WHERE scope=? AND subject=? AND expires_at=?",
+                             (scope, subject, end)).fetchone()
+            if (row[0] if row else 0) >= limit:
+                raise UsageLimit(message, retry_after)
+            self._increment(db, scope, subject, end)
+
+    @staticmethod
+    def _increment(db, scope, subject, end):
+        db.execute("""
+            INSERT INTO usage VALUES (?,?,?,1)
+            ON CONFLICT(scope, subject, expires_at) DO UPDATE SET count=count+1
+        """, (scope, subject, end))
+
+    @staticmethod
+    def _is_unlimited(db, account_id):
+        return db.execute("SELECT 1 FROM beta_unlimited_accounts WHERE account_id=?", (account_id,)).fetchone() is not None
+
+    def set_unlimited(self, account_id, enabled):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            if not db.execute("SELECT 1 FROM accounts WHERE id=?", (account_id,)).fetchone():
+                return False
+            if enabled:
+                db.execute("INSERT OR IGNORE INTO beta_unlimited_accounts VALUES (?)", (account_id,))
+            else:
+                db.execute("DELETE FROM beta_unlimited_accounts WHERE account_id=?", (account_id,))
+            return True
 
     @staticmethod
     def _provider_limit(db, subject, fallback):
@@ -94,8 +143,8 @@ class BetaQuotas:
             if not db.execute("SELECT 1 FROM accounts WHERE id=?", (account_id,)).fetchone():
                 return False
             end = window_end(int(time.time()), DAY_SECONDS)
-            db.execute("DELETE FROM usage WHERE scope=? AND subject=? AND expires_at=?",
-                       (PROVIDER_SCOPE, account_subject(account_id), end))
+            db.execute("DELETE FROM usage WHERE scope IN (?, ?) AND subject=? AND expires_at=?",
+                       (PROVIDER_SCOPE, OUTSIDE_QUOTA_SCOPE, account_subject(account_id), end))
             return True
 
     def account_quota(self, account_id, account_limit, total_limit):
@@ -103,6 +152,8 @@ class BetaQuotas:
         with closing(self.connect()) as db:
             db.execute("BEGIN")
             end = window_end(int(time.time()), DAY_SECONDS)
+            if self._is_unlimited(db, account_id):
+                return {"limit": None, "remaining": None, "reset_at": end, "unlimited": True}
             counts = dict(db.execute("""
                 SELECT subject, count FROM usage WHERE scope=? AND expires_at=? AND subject IN (?, ?)
             """, (PROVIDER_SCOPE, end, subject, GLOBAL)))
@@ -118,11 +169,17 @@ class BetaQuotas:
             overrides = dict(db.execute("SELECT subject, maximum FROM beta_daily_limits"))
             counts = dict(db.execute("SELECT subject, count FROM usage WHERE scope=? AND expires_at=?",
                                      (PROVIDER_SCOPE, end)))
+            outside = dict(db.execute("SELECT subject, count FROM usage WHERE scope=? AND expires_at=?",
+                                      (OUTSIDE_QUOTA_SCOPE, end)))
+            unlimited = {row[0] for row in db.execute("SELECT account_id FROM beta_unlimited_accounts")}
             accounts = db.execute("SELECT id, label, active FROM accounts ORDER BY created_at, id")
             default_limit = overrides.get(DEFAULT_ACCOUNT, account_limit)
             rows = []
             for account, label, active in accounts:
                 subject = account_subject(account)
-                rows.append((account, label, active, counts.get(subject, 0),
-                             overrides.get(subject, default_limit), subject in overrides))
+                rows.append(AccountUsage(
+                    account, label, bool(active), counts.get(subject, 0),
+                    overrides.get(subject, default_limit), subject in overrides,
+                    account in unlimited, outside.get(subject, 0),
+                ))
             return counts.get(GLOBAL, 0), overrides.get(GLOBAL, total_limit), default_limit, end, rows

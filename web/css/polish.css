@@ -1,4 +1,16 @@
 /* Product typography and spacing, shared by both themes. */
+.main {
+  --page-max-width: 1520px;
+  --page-gutter: clamp(28px, 6vw, 104px);
+}
+.main > :is(.page-content, .footer) {
+  max-width: var(--page-max-width);
+  padding-inline: var(--page-gutter);
+}
+.main > .topbar {
+  padding-inline: max(var(--page-gutter), calc((100% - var(--page-max-width)) / 2 + var(--page-gutter)));
+}
+
 .brand { margin-bottom: 44px; }
 .sidebar-bottom { margin-top: auto; }
 .intro { margin-bottom: 26px; align-items: center; }
@@ -87,6 +99,9 @@ select {
 textarea:focus-visible, input:focus-visible, select:focus-visible {
   outline: 2px solid var(--accent, #8857e8); outline-offset: 3px;
 }
+@media (max-width: 1100px) {
+  .main { --page-gutter: clamp(24px, 4vw, 48px); }
+}
 @media (max-width: 850px) {
   .brand { margin-bottom: 30px; }
   .nav-link { font-size: 0; letter-spacing: 0; gap: 0; }
@@ -94,6 +109,7 @@ textarea:focus-visible, input:focus-visible, select:focus-visible {
   .topic-card h3 { font-size: 14px; }
 }
 @media (max-width: 610px) {
+  .main { --page-gutter: 18px; }
   .intro h1 { font-size: 23px; }
   .hero h2 { font-size: 28px; }
   .hero p { font-size: 12px; }

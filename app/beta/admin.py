@@ -15,10 +15,12 @@ def show_limits(access, settings):
     )
     print(f"Resets at {datetime.fromtimestamp(reset, tz=timezone.utc):%Y-%m-%d %H:%M UTC}")
     print(f"Global: {used}/{total}\nDefault per account: {default}")
-    for account, label, active, used, limit, overridden in accounts:
-        status = "active" if active else "disabled"
-        source = "custom" if overridden else "default"
-        print(f"{account}\t{used}/{limit}\t{source}\t{status}\t{label}")
+    for account in accounts:
+        status = "active" if account.active else "disabled"
+        source = "custom" if account.custom else "default"
+        limit = "unlimited" if account.unlimited else account.limit
+        outside = f"\t{account.outside_quota} outside quota" if account.outside_quota else ""
+        print(f"{account.id}\t{account.used}/{limit}\t{source}\t{status}\t{account.label}{outside}")
 
 
 def main():

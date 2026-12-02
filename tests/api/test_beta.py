@@ -1,4 +1,5 @@
 import json
+import secrets
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
 from threading import Event
@@ -9,7 +10,7 @@ import httpx
 from fastapi.testclient import TestClient
 from starlette.concurrency import run_in_threadpool
 
-from app.beta.access import BetaAccess, COOKIE
+from app.beta.access import BetaAccess, COOKIE, digest
 from app.beta.quotas import DEFAULT_ACCOUNT, GLOBAL, account_subject
 from app.core.config import Settings
 from app.questions.catalog import load_cards
@@ -24,12 +25,18 @@ def registration(code, login="beta-tester", password=PASSWORD):
     return {"code": code, "login": login, "password": password}
 
 
-def legacy_session(access, code):
+def session_from_invite(access, code, *, legacy=False):
     with closing(access.connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
         now = int(time())
         owner = access.claim_invite(db, code, now)
-        return access.open_session(db, owner, now) if owner else None
+        if not owner:
+            return None
+        if legacy:
+            token = secrets.token_urlsafe(32)
+            db.execute("INSERT INTO logins VALUES (?,?,?)", (digest(token), owner, now + 30 * 86400))
+            return token
+        return access.open_session(db, owner, now).access
 
 
 def settings_at(path, **overrides):
@@ -106,9 +113,9 @@ def test_invite_can_be_redeemed_only_once_even_concurrently(tmp_path):
     _, invite, revoked = access.issue("Revoked", 60)
     _, _, expired = access.issue("Expired", 0)
     assert access.revoke_invite(invite)
-    assert legacy_session(access, revoked) is legacy_session(access, expired) is None
+    assert session_from_invite(access, revoked) is session_from_invite(access, expired) is None
     with ThreadPoolExecutor(max_workers=2) as executor:
-        tokens = list(executor.map(lambda code: legacy_session(access, code), (code, code)))
+        tokens = list(executor.map(lambda code: session_from_invite(access, code), (code, code)))
         assert sum(bool(token) for token in tokens) == 1
 
 
@@ -117,21 +124,21 @@ def test_shared_invite_capacity_is_atomic_and_creates_separate_accounts(tmp_path
     _, code = access.issue_shared(3, 60)
     assert access.accounts() == []
     with ThreadPoolExecutor(max_workers=8) as executor:
-        tokens = list(filter(None, executor.map(lambda code: legacy_session(access, code), [code] * 8)))
+        tokens = list(filter(None, executor.map(lambda code: session_from_invite(access, code), [code] * 8)))
     owners = {access.authenticate(token) for token in tokens}
     assert len(tokens) == len(owners) == 3
     assert {account for account, _, _ in access.accounts()} == owners
     assert set(access.registration_times()) == owners
     assert access.display_names() == {}
-    assert legacy_session(access, code) is None
+    assert session_from_invite(access, code) is None
 
     identifier, partial = access.issue_shared(2, 60)
-    first = legacy_session(access, partial)
+    first = session_from_invite(access, partial)
     assert first and access.revoke_invite(identifier)
-    assert legacy_session(access, partial) is None
+    assert session_from_invite(access, partial) is None
     assert access.authenticate(first)
     _, expired = access.issue_shared(1, 0)
-    assert legacy_session(access, expired) is None
+    assert session_from_invite(access, expired) is None
 
 
 def test_beta_daily_provider_limit_blocks_before_synthesis(tmp_path, monkeypatch):
@@ -171,7 +178,9 @@ def test_beta_daily_provider_limit_blocks_before_synthesis(tmp_path, monkeypatch
         assert requests == ["first", "second", "extra"]
         used, total, default, _, accounts = quotas.provider_usage(settings.beta_identity_daily_limit, 1)
         assert (used, total, default) == (3, 3, 1)
-        assert {row[0]: row[3:] for row in accounts} == {first_id: (2, 2, True), second_id: (1, 1, False)}
+        assert {row.id: (row.used, row.limit, row.custom) for row in accounts} == {
+            first_id: (2, 2, True), second_id: (1, 1, False),
+        }
 
 
 def test_beta_evaluates_different_sessions_concurrently(tmp_path, monkeypatch):

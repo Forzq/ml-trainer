@@ -6,7 +6,7 @@ import time
 from contextlib import closing, contextmanager
 from threading import BoundedSemaphore
 
-from app.beta.passwords import password_hash
+from app.beta.passwords import MIN_PASSWORD_LENGTH, password_hash
 from app.beta.quotas import UsageLimit
 
 LOGIN_PATTERN = re.compile(r"[a-zа-яё0-9][a-zа-яё0-9_.-]{2,31}")
@@ -41,11 +41,16 @@ class ParticipantCredentials:
             self.password_slot.release()
 
     @staticmethod
-    def _new_password(login, password):
+    def _login_name(login):
+        login = login.strip()
         if not LOGIN_PATTERN.fullmatch(login.lower()):
             raise CredentialError(422, "Логин: 3–32 символа, русские или латинские буквы, цифры, точка, дефис или подчёркивание.")
-        if not 12 <= len(password) <= 256 or not password.isprintable() or not password.strip():
-            raise CredentialError(422, "Придумай пароль для Mockroom длиной от 12 до 256 символов.")
+        return login
+
+    @staticmethod
+    def _new_password(password):
+        if not MIN_PASSWORD_LENGTH <= len(password) <= 256 or not password.isprintable() or not password.strip():
+            raise CredentialError(422, f"Придумай пароль для Mockroom длиной от {MIN_PASSWORD_LENGTH} до 256 символов.")
         salt = secrets.token_bytes(16)
         return salt, password_hash(password, salt)
 
@@ -60,9 +65,9 @@ class ParticipantCredentials:
 
     def register(self, code, login, password):
         """Claim the invitation and store credentials in one SQLite transaction."""
-        login = login.strip()
+        login = self._login_name(login)
         with self._password_slot():
-            salt, encoded = self._new_password(login, password)
+            salt, encoded = self._new_password(password)
             with closing(self.access.connect()) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 now = int(time.time())
@@ -74,9 +79,9 @@ class ParticipantCredentials:
 
     def upgrade(self, token, login, password):
         """Add credentials to the owner of an existing signed-in beta session."""
-        login = login.strip()
+        login = self._login_name(login)
         with self._password_slot():
-            salt, encoded = self._new_password(login, password)
+            salt, encoded = self._new_password(password)
             with closing(self.access.connect()) as db, db:
                 db.execute("BEGIN IMMEDIATE")
                 account_id = self.access.session_owner(db, token, int(time.time()))
@@ -84,8 +89,29 @@ class ParticipantCredentials:
                     raise CredentialError(401, "Войди в свой аккаунт.")
                 self._save(db, account_id, login, salt, encoded)
 
-    @staticmethod
-    def _save(db, account_id, nickname, salt, encoded, *, allow_reset=False):
+    def change_password(self, token, current_password, new_password):
+        with self._password_slot():
+            with closing(self.access.connect()) as db:
+                account_id = self.access.session_owner(db, token, int(time.time()))
+                if account_id is None:
+                    raise CredentialError(401, "Войди в свой аккаунт.")
+                row = db.execute("SELECT login, salt, password_hash FROM account_credentials WHERE account_id=?",
+                                 (account_id,)).fetchone()
+            if row is None:
+                raise CredentialError(409, "Сначала настрой пароль для аккаунта.")
+            login, salt, expected = row
+            if not current_password.isprintable() or not hmac.compare_digest(password_hash(current_password, salt), expected):
+                raise CredentialError(400, "Текущий пароль неверный.")
+            salt, encoded = self._new_password(new_password)
+            with closing(self.access.connect()) as db, db:
+                db.execute("BEGIN IMMEDIATE")
+                now = int(time.time())
+                if self.access.session_owner(db, token, now) != account_id:
+                    raise CredentialError(401, "Войди в свой аккаунт.")
+                self._save(db, account_id, login, salt, encoded, allow_reset=True)
+                return self.access.open_session(db, account_id, now)
+
+    def _save(self, db, account_id, nickname, salt, encoded, *, allow_reset=False):
         login = nickname.lower()
         current = db.execute("SELECT login FROM account_credentials WHERE account_id=?", (account_id,)).fetchone()
         if current:
@@ -95,7 +121,7 @@ class ParticipantCredentials:
                 raise CredentialError(400, "Для восстановления введи прежний логин.")
             db.execute("UPDATE account_credentials SET salt=?, password_hash=? WHERE account_id=?",
                        (salt, encoded, account_id))
-            db.execute("DELETE FROM logins WHERE account_id=?", (account_id,))
+            self.access.revoke_sessions(db, account_id)
         else:
             created = db.execute("""
                 INSERT INTO account_credentials VALUES (?,?,?,?)

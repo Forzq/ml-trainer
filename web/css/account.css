@@ -1,0 +1,110 @@
+.profile-avatar {
+  display: block;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  background-color: var(--line);
+  background-image: url("/static/profile/animals.webp");
+  background-size: 500% 400%;
+  background-position: var(--portrait-x, 0%) var(--portrait-y, 0%);
+  background-repeat: no-repeat;
+}
+.profile-avatar-custom { background-image: var(--profile-image); background-size: cover; background-position: center; }
+
+.sidebar-profile {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 12px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink);
+  text-align: left;
+}
+.sidebar-profile[hidden] { display: none; }
+.sidebar-profile:hover { border-color: var(--accent, var(--green)); }
+.sidebar-profile-login {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.account-settings-row, .account-identity, .account-settings-buttons {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.account-settings-row { justify-content: space-between; flex-wrap: wrap; }
+.account-identity, .account-settings-buttons { min-width: 0; flex-wrap: wrap; }
+.account-identity strong { overflow-wrap: anywhere; }
+.account-identity .profile-avatar { width: 52px; height: 52px; }
+
+.profile-avatar-upload {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 0 0 14px;
+  margin-bottom: 14px;
+  border-bottom: 1px solid var(--line);
+}
+.profile-avatar-upload > div { min-width: 0; }
+.profile-avatar-upload label { display: block; margin-bottom: 7px; font-size: 13px; font-weight: 600; }
+.profile-avatar-upload input { width: 100%; color: var(--ink); font-size: 12px; }
+.profile-avatar-upload input::file-selector-button {
+  padding: 8px 10px;
+  margin-inline-end: 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+#profile-avatar-preview { width: 52px; height: 52px; border-radius: 50%; object-fit: cover; flex-shrink: 0; }
+
+.profile-avatar-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; }
+.profile-avatar-choice {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 3px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+.profile-avatar-choice .profile-avatar { width: 100%; height: auto; aspect-ratio: 1; }
+.profile-avatar-choice:hover { border-color: var(--line); }
+.profile-avatar-choice:has(:checked) { border-color: var(--accent, var(--green)); }
+.profile-avatar-choice:has(:focus-visible) { outline: 2px solid var(--accent, var(--green)); outline-offset: 3px; }
+
+.account-modal { max-height: calc(100dvh - 32px); overflow: auto; }
+.account-modal .modal-heading { align-items: center; }
+.account-modal input[type="password"] {
+  width: 100%;
+  padding: 11px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+}
+.account-modal .helper { margin: 6px 0 0; color: var(--muted); font-size: 12px; }
+.account-form-footer { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.account-form-error { margin: 0; color: var(--ink); font-size: 12px; }
+
+@media (max-width: 850px) {
+  .sidebar-profile { justify-content: center; padding-inline: 5px; }
+  .sidebar-profile-login { display: none; }
+}
+@media (max-width: 460px) {
+  .account-modal { padding: 18px; }
+  .profile-avatar-grid { gap: 5px; }
+  .profile-avatar-choice { padding: 2px; }
+}

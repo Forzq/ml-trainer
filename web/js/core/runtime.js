@@ -1,12 +1,15 @@
 "use strict";
 
+const betaFetch = createSessionFetch("/api/beta");
+
 async function api(path, options = {}) {
   const headers = { "X-Mockroom-Client": "web", "X-App-Token": state.config?.token || "", ...options.headers };
   if (options.body && !(options.body instanceof FormData)) {
     headers["Content-Type"] = "application/json";
     options.body = JSON.stringify(options.body);
   }
-  const response = await fetch(`/api${path}`, { ...options, headers });
+  const canRenew = path === "/config" || (state.config?.beta && !["/beta/login", "/beta/register"].includes(path));
+  const response = await betaFetch(`/api${path}`, { ...options, headers }, { renew: canRenew });
   if (response.status === 401 && (path === "/config" || state.config?.beta)) showBetaLogin();
   if (state.config?.beta && (path === "/transcribe" || /\/sessions\/[^/]+\/(answer|discuss)$/.test(path)
       || (state.config.semantic && path.startsWith("/cards?") && new URLSearchParams(path.split("?")[1]).get("q")))) {

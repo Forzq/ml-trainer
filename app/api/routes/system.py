@@ -18,11 +18,14 @@ def create_router(app, access=None):
     @router.get("/api/config")
     def config(request: Request):
         store = app.state.store
+        avatar, uploaded_avatar = access.avatars.for_account(request.state.owner) if access else (None, False)
         return {
             "token": "" if settings.beta_origin else app.state.token,
             "beta": bool(settings.beta_origin),
             "display_name": access.display_name(request.state.owner) if access else None,
             "participant_login": access.credentials.login_for(request.state.owner) if access else None,
+            "participant_avatar": avatar,
+            "participant_avatar_custom": uploaded_avatar,
             "ai": settings.ai_enabled,
             "deepgram": bool(settings.deepgram_key), "model": settings.trainer_model_name,
             "whisper": bool(settings.openai_key), "whisper_model": settings.openai_transcription_model,

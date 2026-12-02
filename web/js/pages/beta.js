@@ -2,6 +2,7 @@
 
 function showBetaLogin(mode = "login") {
   if ($("#beta-auth")?.dataset.mode === mode) return;
+  syncParticipantProfile(null);
   $("#beta-quota").hidden = true;
   if (state.config?.beta) {
     live.stop();
@@ -35,13 +36,13 @@ function showBetaAuthForm(mode) {
           <label class="field-label" for="invite-code">Код приглашения или восстановления</label>
           <input id="invite-code" name="code" type="password" required maxlength="128" autocomplete="off"
                  autocapitalize="none" spellcheck="false">` : ""}
-        <label class="field-label" for="beta-username">${entering ? "Логин" : "Логин или ник"}</label>
+        <label class="field-label" for="beta-username">Логин</label>
         <input id="beta-username" name="login" required maxlength="32" autocomplete="username"
                autocapitalize="none" spellcheck="false">
         <label class="field-label" for="beta-password">${entering ? "Пароль" : "Новый пароль для Mockroom"}</label>
         <input id="beta-password" name="password" type="password" required maxlength="256"
-               ${entering ? 'autocomplete="current-password"' : 'minlength="12" autocomplete="new-password" aria-describedby="beta-password-hint"'}>
-        ${entering ? "" : '<p id="beta-password-hint" class="beta-password-hint">От 12 символов. Придумай отдельный пароль для Mockroom или сгенерируй его в менеджере паролей.</p>'}
+               ${entering ? 'autocomplete="current-password"' : 'minlength="8" autocomplete="new-password" aria-describedby="beta-password-hint"'}>
+        ${entering ? "" : '<p id="beta-password-hint" class="beta-password-hint">От 8 символов. Придумай отдельный пароль для Mockroom или сгенерируй его в менеджере паролей.</p>'}
         <button class="button primary full" type="submit">${submitLabel}</button>
         <p id="beta-auth-error" role="alert" hidden></p>
       </form>
@@ -77,6 +78,7 @@ function showBetaAuthForm(mode) {
 
 function syncBetaControls(config) {
   document.body.classList.remove("beta-signed-out");
+  syncParticipantProfile(config);
   settingsPage.querySelector('[data-action="logout"]').hidden = !config.beta;
   settingsPage.querySelector('[data-action="shutdown"]').hidden = config.beta;
   if (config.beta) void refreshBetaQuota();
@@ -89,17 +91,23 @@ async function refreshBetaQuota() {
   const config = state.config;
   const sequence = ++quotaSequence;
   try {
-    const { remaining, limit, reset_at: resetAt } = await api("/beta/quota");
+    const { remaining, limit, unlimited, reset_at: resetAt } = await api("/beta/quota");
     if (sequence !== quotaSequence || state.config !== config) return;
     const quota = $("#beta-quota");
     const bar = $("#beta-quota-bar");
+    quota.hidden = false;
+    bar.hidden = Boolean(unlimited);
+    if (unlimited) {
+      $("#beta-quota-text").textContent = "Без суточных лимитов";
+      quota.removeAttribute("title");
+      return;
+    }
     bar.max = Math.max(1, limit);
     bar.value = remaining;
     const text = `Запросы на сегодня · ${remaining.toLocaleString("ru-RU")} / ${limit.toLocaleString("ru-RU")}`;
     $("#beta-quota-text").textContent = text;
     bar.setAttribute("aria-valuetext", `Осталось ${remaining} из ${limit}`);
     quota.title = "Обновление квоты " + new Date(resetAt * 1000).toLocaleString("ru-RU");
-    quota.hidden = false;
   } catch { /* Keep the last known quota during a temporary connection failure. */ }
 }
 

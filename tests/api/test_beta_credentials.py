@@ -7,7 +7,7 @@ from app.beta.access import BetaAccess, COOKIE
 from app.beta.passwords import password_hash
 from app.questions.catalog import load_cards
 from app.server import create_app
-from test_beta import HEADERS, ORIGIN, PASSWORD, legacy_session, registration, settings_at
+from test_beta import HEADERS, ORIGIN, PASSWORD, registration, session_from_invite, settings_at
 
 
 def test_duplicate_login_does_not_consume_an_invite_or_store_plaintext(tmp_path, monkeypatch):
@@ -23,6 +23,8 @@ def test_duplicate_login_does_not_consume_an_invite_or_store_plaintext(tmp_path,
         assert duplicate.status_code == 409
         assert len(access.accounts()) == 1
         assert second.post(register, headers=HEADERS, json=registration(code, "Boris")).status_code == 200
+        config = second.get("/api/config").json()
+        assert (config["participant_login"], config["display_name"]) == ("boris", "Boris")
         with closing(access.connect()) as db:
             records = db.execute("SELECT salt, password_hash FROM account_credentials").fetchall()
         assert len(records) == 2
@@ -39,7 +41,7 @@ def test_existing_user_keeps_progress_after_upgrade_and_password_reset(tmp_path,
     settings = settings_at(tmp_path, openrouter_key="test-only", model="test-model")
     access = BetaAccess(tmp_path / "beta.sqlite3")
     owner, _, original_code = access.issue("Legacy", 120)
-    token = legacy_session(access, original_code)
+    token = session_from_invite(access, original_code, legacy=True)
     _, _, stale_code = access.issue("", 120, account_id=owner)
     access.save_display_name(owner, "Старый профиль")
     with closing(access.connect()) as db, db:
@@ -50,8 +52,11 @@ def test_existing_user_keeps_progress_after_upgrade_and_password_reset(tmp_path,
     register = "/api/beta/register"
     with (TestClient(create_app(settings), base_url=ORIGIN) as original,
           closing(TestClient(original.app, base_url=ORIGIN)) as new_device,
-          closing(TestClient(original.app, base_url=ORIGIN)) as recovery):
-        original.cookies.set(COOKIE, token)
+          closing(TestClient(original.app, base_url=ORIGIN)) as recovery,
+          closing(TestClient(original.app, base_url=ORIGIN)) as other):
+        original.cookies.set(COOKIE, token, domain="mockroom.dynv6.net", path="/")
+        assert original.get("/api/config").status_code == 401
+        assert original.post("/api/beta/refresh", headers=HEADERS).status_code == 200
         assert original.get("/api/config").json()["participant_login"] is None
         session = original.post("/api/sessions", headers=HEADERS, json={"count": 1}).json()
         url = f"/api/sessions/{session['id']}/answer"
@@ -69,14 +74,25 @@ def test_existing_user_keeps_progress_after_upgrade_and_password_reset(tmp_path,
         assert new_device.get("/api/history").json()["total"] == 1
         assert new_device.get("/api/progress").json() == progress
 
+        other_owner, _, other_invite = access.issue("Other participant", 120)
+        assert other.post(register, headers=HEADERS, json=registration(other_invite, "Other")).status_code == 200
         _, _, recovery_code = access.issue("", 120, account_id=owner)
         new_password = "another test-only password"
         assert recovery.post(register, headers=HEADERS,
                              json=registration(recovery_code, "Other", new_password)).status_code == 400
+        assert access.authenticate(other.cookies.get(COOKIE)) == other_owner
         assert recovery.post(register, headers=HEADERS,
                              json=registration(recovery_code, "Legacy", new_password)).status_code == 200
         assert original.get("/api/progress").status_code == new_device.get("/api/progress").status_code == 401
+        assert original.post("/api/beta/refresh", headers=HEADERS).status_code == 401
+        assert new_device.post("/api/beta/refresh", headers=HEADERS).status_code == 401
         assert new_device.post(login_path, headers=HEADERS, json=login).status_code == 401
+        replay = registration(recovery_code, "Legacy", PASSWORD)
+        assert new_device.post(register, headers=HEADERS, json=replay).status_code == 400
+        assert new_device.post(login_path, headers=HEADERS,
+                               json={"login": "Other", "password": new_password}).status_code == 401
+        assert new_device.post(login_path, headers=HEADERS,
+                               json={"login": "Other", "password": PASSWORD}).status_code == 200
         assert recovery.get("/api/progress").json() == progress
         assert access.authenticate(recovery.cookies.get(COOKIE)) == owner
 

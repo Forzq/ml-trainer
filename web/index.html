@@ -14,6 +14,7 @@
   <link rel="stylesheet" href="/static/css/rubric.css">
   <link rel="stylesheet" href="/static/css/polish.css">
   <link rel="stylesheet" href="/static/css/settings.css">
+  <link rel="stylesheet" href="/static/css/account.css">
   <link rel="stylesheet" href="/static/css/beta.css">
   <link rel="stylesheet" href="/static/css/progress.css">
   <script src="/static/js/avatar/portrait.js" defer></script>
@@ -30,10 +31,12 @@
   <script src="/static/js/audio/playback.js" defer></script>
   <script src="/static/js/audio/recording.js" defer></script>
   <script src="/static/js/core/state.js" defer></script>
+  <script src="/static/js/core/session.js" defer></script>
   <script src="/static/js/core/runtime.js" defer></script>
   <script src="/static/js/avatar/presenter.js" defer></script>
   <script src="/static/js/audio/live-panel.js" defer></script>
   <script src="/static/js/pages/settings.js" defer></script>
+  <script src="/static/js/pages/account.js" defer></script>
   <script src="/static/js/audio/controls.js" defer></script>
   <script src="/static/js/pages/beta.js" defer></script>
   <script src="/static/js/app.js" defer></script>
@@ -65,6 +68,10 @@
       <a class="nav-link" href="#history" data-page="history" aria-label="История" title="История"><svg><use href="#i-clock"/></svg><span class="nav-text">История</span></a>
     </nav>
     <div class="sidebar-bottom">
+      <button id="sidebar-profile" class="sidebar-profile" type="button" data-action="account-settings" hidden>
+        <span class="profile-avatar" id="sidebar-profile-avatar" aria-hidden="true"></span>
+        <span class="sidebar-profile-login" id="sidebar-profile-login"></span>
+      </button>
       <a class="nav-link" href="#settings" data-page="settings" aria-label="Настройки" title="Настройки"><svg><use href="#i-settings"/></svg><span class="nav-text">Настройки</span></a>
     </div>
   </aside>
@@ -113,6 +120,19 @@
         <button class="button small" type="button" data-action="resume" id="settings-resume" hidden>К тренировке</button>
       </div>
       <div class="settings-grid">
+        <section class="settings-card settings-wide" id="participant-account" aria-labelledby="settings-account" hidden>
+          <h2 id="settings-account" tabindex="-1">Аккаунт</h2>
+          <div class="account-settings-row">
+            <div class="account-identity">
+              <span class="profile-avatar" id="settings-profile-avatar" aria-hidden="true"></span>
+              <strong id="settings-profile-login"></strong>
+            </div>
+            <div class="account-settings-buttons">
+              <button class="button small" id="choose-profile-avatar" type="button">Сменить аватарку</button>
+              <button class="button small" id="change-profile-password" type="button">Сменить пароль</button>
+            </div>
+          </div>
+        </section>
         <div class="settings-column">
           <section class="settings-card" aria-labelledby="settings-voice">
             <h2 id="settings-voice">Голос тренера</h2>
@@ -167,6 +187,46 @@
       </div>
     </div>
   </template>
+  <dialog id="profile-avatar-dialog" class="modal account-modal" aria-labelledby="profile-avatar-title">
+    <div class="modal-heading">
+      <h2 id="profile-avatar-title">Аватарка профиля</h2>
+      <button class="icon-button" type="button" data-close-account-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <form id="profile-avatar-form" method="post">
+      <div class="profile-avatar-upload">
+        <img id="profile-avatar-preview" alt="Предпросмотр аватарки" hidden>
+        <div>
+          <label for="profile-avatar-file">Своя аватарка</label>
+          <input id="profile-avatar-file" type="file" accept="image/jpeg,image/png,image/webp" aria-describedby="profile-avatar-file-hint">
+          <p class="helper" id="profile-avatar-file-hint">JPG, PNG или WebP до 8 МБ.</p>
+        </div>
+      </div>
+      <div class="profile-avatar-grid" id="profile-avatar-grid" role="group" aria-label="Выбери аватарку"></div>
+      <div class="account-form-footer">
+        <button class="button primary" type="submit">Сохранить</button>
+        <p id="profile-avatar-error" class="account-form-error" role="alert" hidden></p>
+      </div>
+    </form>
+  </dialog>
+  <dialog id="profile-password-dialog" class="modal account-modal" aria-labelledby="profile-password-title">
+    <div class="modal-heading">
+      <h2 id="profile-password-title">Смена пароля</h2>
+      <button class="icon-button" type="button" data-close-account-dialog aria-label="Закрыть"><svg><use href="#i-close"/></svg></button>
+    </div>
+    <form id="profile-password-form" method="post">
+      <label class="field-label" for="current-profile-password">Текущий пароль</label>
+      <input id="current-profile-password" name="current_password" type="password" maxlength="256" autocomplete="current-password" required>
+      <label class="field-label" for="new-profile-password">Новый пароль</label>
+      <input id="new-profile-password" name="new_password" type="password" minlength="8" maxlength="256" autocomplete="new-password" aria-describedby="profile-password-hint" required>
+      <p class="helper" id="profile-password-hint">Минимум 8 символов.</p>
+      <label class="field-label" for="repeat-profile-password">Повтори новый пароль</label>
+      <input id="repeat-profile-password" type="password" minlength="8" maxlength="256" autocomplete="new-password" required>
+      <div class="account-form-footer">
+        <button class="button primary" type="submit">Сохранить пароль</button>
+        <p id="profile-password-error" class="account-form-error" role="alert" hidden></p>
+      </div>
+    </form>
+  </dialog>
   <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
 </body>
 </html>

@@ -109,11 +109,12 @@ async function speak(text, { force = false } = {}) {
     speech.controller = controller;
     speechStatus("loading");
     try {
-      const response = await fetch("/api/speech", {
+      const response = await betaFetch("/api/speech", {
         method: "POST", signal: controller.signal,
         headers: { "Content-Type": "application/json", "X-Mockroom-Client": "web", "X-App-Token": state.config.token },
         body: JSON.stringify({ text, tone: state.tone, voice: trainerVoice(), stream: true }),
-      });
+      }, { renew: state.config.beta });
+      if (response.status === 401 && state.config?.beta) { showBetaLogin(); return; }
       if (state.config?.beta) void refreshBetaQuota();
       if (!response.ok) {
         const result = await response.json();

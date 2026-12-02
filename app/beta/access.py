@@ -1,5 +1,4 @@
 """SQLite storage for beta invitations, login sessions and participant profiles."""
-import hashlib
 import secrets
 import sqlite3
 import time
@@ -7,14 +6,12 @@ import uuid
 from contextlib import closing
 
 from app.beta.credentials import ParticipantCredentials
+from app.beta.profile_avatars import ParticipantAvatars
 from app.beta.quotas import BetaQuotas
+from app.beta.sessions import PARTICIPANT_REFRESH_SECONDS, Sessions, digest, token_digest
 
 COOKIE = "__Host-mockroom"
-SESSION_SECONDS = 30 * 24 * 60 * 60
-
-
-def digest(value):
-    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+REFRESH_COOKIE = "__Host-mockroom-refresh"
 
 
 class BetaAccess:
@@ -50,8 +47,10 @@ class BetaAccess:
                     created_at INTEGER NOT NULL
                 );
             """)
+            self.sessions = Sessions(db, "participant", PARTICIPANT_REFRESH_SECONDS)
         self.quotas = BetaQuotas(self.connect)
         self.credentials = ParticipantCredentials(self)
+        self.avatars = ParticipantAvatars(self.connect)
 
     def connect(self):
         return sqlite3.connect(self.path, timeout=10)
@@ -111,32 +110,49 @@ class BetaAccess:
         db.execute("INSERT INTO shared_invite_redemptions VALUES (?,?,?)", (account_id, invite[0], now))
         return account_id
 
-    @staticmethod
-    def open_session(db, account_id, now):
-        token = secrets.token_urlsafe(32)
-        db.execute("DELETE FROM logins WHERE expires_at<=?", (now,))
-        db.execute("INSERT INTO logins VALUES (?,?,?)", (digest(token), account_id, now + SESSION_SECONDS))
-        return token
+    def open_session(self, db, account_id, now):
+        return self.sessions.create(db, account_id, now)
 
     @staticmethod
-    def session_owner(db, token, now):
-        if not token or len(token) != 43 or not token.isascii():
-            return None
-        row = db.execute("""
-            SELECT l.account_id FROM logins l JOIN accounts a ON a.id=l.account_id
-            WHERE l.digest=? AND l.expires_at>? AND a.active=1
-        """, (digest(token), now)).fetchone()
-        return row[0] if row else None
+    def _active(db, owner):
+        return db.execute("SELECT 1 FROM accounts WHERE id=? AND active=1", (owner,)).fetchone() is not None
+
+    def session_owner(self, db, token, now):
+        owner = self.sessions.owner(db, token, now)
+        return owner if owner and self._active(db, owner) else None
 
     def authenticate(self, token):
-        if not token:
+        if not token_digest(token):
             return None
         with closing(self.connect()) as db:
             return self.session_owner(db, token, int(time.time()))
 
-    def logout(self, token):
+    def refresh(self, access, refresh):
+        if not token_digest(refresh or access):
+            return None
         with closing(self.connect()) as db, db:
-            db.execute("DELETE FROM logins WHERE digest=?", (digest(token),))
+            db.execute("BEGIN IMMEDIATE")
+            now = int(time.time())
+            if refresh:
+                row = self.sessions.by_refresh(db, refresh, now)
+                return self.sessions.rotate(db, row, access, refresh, now) if row and self._active(db, row[0]) else None
+            # Exchange an existing deployment's cookie once, with its original deadline as a cap.
+            legacy = db.execute("""
+                DELETE FROM logins WHERE digest=? AND expires_at>?
+                    AND account_id IN (SELECT id FROM accounts WHERE active=1)
+                RETURNING account_id, expires_at
+            """, (token_digest(access), now)).fetchone()
+            return self.sessions.create(db, legacy[0], now, legacy[1]) if legacy else None
+
+    def logout(self, access, refresh):
+        with closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            self.sessions.revoke(db, access, refresh)
+            db.execute("DELETE FROM logins WHERE digest=?", (token_digest(access),))
+
+    def revoke_sessions(self, db, account_id):
+        self.sessions.revoke_owner(db, account_id)
+        db.execute("DELETE FROM logins WHERE account_id=?", (account_id,))
 
     def display_name(self, account_id):
         with closing(self.connect()) as db:
@@ -192,7 +208,7 @@ class BetaAccess:
     def revoke_account(self, account_id):
         with closing(self.connect()) as db, db:
             updated = db.execute("UPDATE accounts SET active=0 WHERE id=?", (account_id,)).rowcount
-            db.execute("DELETE FROM logins WHERE account_id=?", (account_id,))
+            self.revoke_sessions(db, account_id)
             return bool(updated)
 
     def accounts(self):

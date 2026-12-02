@@ -4,9 +4,13 @@
 
 mockroom.dynv6.net {
 	@audio path /api/transcribe
-	@other not path /api/transcribe
+	@avatar path /api/beta/profile/avatar/image
+	@other not path /api/transcribe /api/beta/profile/avatar/image
 	request_body @audio {
 		max_size 22MiB
+	}
+	request_body @avatar {
+		max_size 9MiB
 	}
 	request_body @other {
 		max_size 64KiB
