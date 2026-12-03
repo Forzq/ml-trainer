@@ -44,15 +44,25 @@ class TrainingService:
 
     def new_session(self, body, *, owner=""):
         store = self.store
-        if body.topic not in ["all"] + [t["id"] for t in TOPICS]:
+        topic = body.topic
+        if topic not in ["all"] + [t["id"] for t in TOPICS]:
             raise TrainingError(422, "Неизвестная тема.")
-        if body.skill:
-            candidates = store.progress_catalog.cards_for(body.topic, body.skill)
+        if body.question_id is not None:
+            card = store.by_id.get(body.question_id)
+            if card is None:
+                raise TrainingError(404, "Вопрос не найден.")
+            if (topic not in ("all", card["topic_id"]) or body.level not in ("all", card["level"])
+                    or (body.skill and body.skill != store.progress_catalog.skill_for(card["id"]))):
+                raise TrainingError(422, "Вопрос не входит в выбранную тему или уровень сложности.")
+            topic = card["topic_id"]
+            selected = [card]
+        elif body.skill:
+            candidates = store.progress_catalog.cards_for(topic, body.skill)
             if candidates is None:
                 raise TrainingError(422, "Неизвестная подтема для выбранного направления.")
             selected = [card for card in candidates if body.level in ("all", card["level"])]
         else:
-            selected = store.search(topic=body.topic, level=body.level)
+            selected = store.search(topic=topic, level=body.level)
         if not selected:
             raise TrainingError(422, "Для выбранной темы и сложности пока нет вопросов.")
         # Balance eligible topics and prefer less-practiced cards within each topic.
@@ -63,10 +73,10 @@ class TrainingService:
             """, (owner,)))
             selected = select_questions(selected, counts, body.count, prioritize_interviews=body.prioritize_interviews)
             session_id = str(uuid.uuid4())
-            profile = {"candidate_level": body.candidate_level, "specialization": next((t["name"] for t in TOPICS if t["id"] == body.topic), "Общий ML / Data Science")}
+            profile = {"candidate_level": body.candidate_level, "specialization": next((t["name"] for t in TOPICS if t["id"] == topic), "Общий ML / Data Science")}
             snapshots = {str(card["id"]): card for card in selected}
             db.execute("INSERT INTO sessions(id,topic,question_ids,profile,question_snapshots,owner_id) VALUES(?,?,?,?,?,?)",
-                       (session_id, body.topic, json.dumps([c["id"] for c in selected]), json.dumps(profile, ensure_ascii=False), json.dumps(snapshots, ensure_ascii=False), owner))
+                       (session_id, topic, json.dumps([c["id"] for c in selected]), json.dumps(profile, ensure_ascii=False), json.dumps(snapshots, ensure_ascii=False), owner))
         return self.reader.state(session_id, owner=owner)
 
     def answer(self, session_id, body, *, owner=""):

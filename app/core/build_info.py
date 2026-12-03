@@ -14,6 +14,7 @@ BUILD_INFO = ROOT / "build-info.json"
 def source_id(root=ROOT):
     files = [root / path for path in (
         "Dockerfile", "requirements.txt", "content/questions.json", "content/question-versions-v1.json",
+        "content/question-study.json",
     )]
     for folder in ("app", "web"):
         files.extend(path for path in (root / folder).rglob("*") if path.is_file()

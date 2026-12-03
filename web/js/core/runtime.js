@@ -41,6 +41,8 @@ function formatDate(value) {
 }
 
 function setPage(html, label) {
+  activeQuestionMap?.destroy();
+  activeQuestionMap = null;
   const content = $("#app-content");
   if (typeof html === "string") content.innerHTML = html;
   else content.replaceChildren(html);

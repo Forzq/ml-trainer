@@ -237,9 +237,11 @@ def write_report(output, report):
     def compact(value):
         return " ".join(value.split())
 
+    sampling_note = ("Проверены все карточки, которые остались после пилота и предыдущих прогонов. "
+                     if manifest["sampling"] == "all remaining cards"
+                     else "Случайная выборка пропорциональна сочетаниям тем и уровней. ")
     lines = ["# Аудит банка вопросов Mockroom", "",
-             f"В выборке {len(cards)} из {manifest['bank_size']} карточек ({len(cards) / manifest['bank_size']:.1%}). "
-             "Случайная выборка пропорциональна сочетаниям тем и уровней. "
+             f"В выборке {len(cards)} из {manifest['bank_size']} карточек ({len(cards) / manifest['bank_size']:.1%}). {sampling_note}"
              "Sonnet 5.5 Batch сначала видел только формулировку, затем сверял ответ, эталон и критерии. "
              "Балл рассчитан по результатам отдельного запроса к Sonnet с промптом и шкалой приложения.", "",
              f"Стоимость по данным OpenRouter — **${cost:.4f}**. Оценки получены для {len(scored)} карточек.", "",
@@ -291,11 +293,14 @@ def write_report(output, report):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--percent", type=int, default=30, choices=range(1, 101), metavar="1–100")
+    selection = parser.add_mutually_exclusive_group()
+    selection.add_argument("--percent", type=int, default=30, choices=range(1, 101), metavar="1–100")
+    selection.add_argument("--remaining", action="store_true", help="Audit all cards outside the pilot and previous manifests")
     parser.add_argument("--seed", type=int, default=20261202)
     parser.add_argument("--exclude-manifest", type=Path, action="append", default=[],
                         help="Skip question IDs from an earlier audit manifest. Can be repeated.")
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--serial", action="store_true", help="Finish each batch before submitting the next stage")
     actions = parser.add_mutually_exclusive_group()
     actions.add_argument("--run", action="store_true", help="Submit and follow paid batch requests")
     actions.add_argument("--collect-only", action="store_true", help="Poll existing batches without submitting or retrying requests")
@@ -305,17 +310,24 @@ def main():
         write_report(args.output, read_json(args.output / "results.json"))
         return
     bank = load_cards()
-    count = (len(bank) * args.percent + 99) // 100
-    pilot_ids = PILOT_IDS if args.percent < 75 else set()
+    pilot_ids = PILOT_IDS if args.remaining or args.percent < 75 else set()
     previous_ids = {question_id for path in args.exclude_manifest for question_id in read_json(path)["question_ids"]}
-    cards = sample_cards(bank, count, args.seed, pilot_ids | previous_ids)
+    excluded = pilot_ids | previous_ids
+    if args.remaining:
+        cards = [card for card in bank if card["id"] not in excluded]
+        random.Random(args.seed).shuffle(cards)
+    else:
+        cards = sample_cards(bank, (len(bank) * args.percent + 99) // 100, args.seed, excluded)
+    count = len(cards)
+    if not count:
+        raise SystemExit("No unaudited cards remain")
     args.output.mkdir(parents=True, exist_ok=True)
     state_dir = ROOT / "logs/bank-audit-batch" / args.output.name
     state_dir.mkdir(parents=True, exist_ok=True)
     wording_jobs = grouped_jobs("wording", [wording_input(c) for c in cards], BLIND_PROMPT, WordingBatch, 3400)
     manifest = {
-        "bank_size": len(bank), "requested_percent": args.percent, "sample_size": len(cards),
-        "seed": args.seed, "sampling": "proportional largest-remainder by topic and level",
+        "bank_size": len(bank), "requested_percent": None if args.remaining else args.percent, "sample_size": count,
+        "seed": args.seed, "sampling": ("all remaining cards" if args.remaining else "proportional largest-remainder by topic and level"),
         "excluded_pilot_ids": sorted(pilot_ids), "question_ids": [card["id"] for card in cards],
         "strata": [{"topic": topic, "level": level, "count": n}
                    for (topic, level), n in sorted(Counter((c["topic_id"], c["level"]) for c in cards).items())],
@@ -326,6 +338,8 @@ def main():
     }
     if args.exclude_manifest:
         manifest["excluded_previous_ids"] = sorted(previous_ids)
+    if args.serial:
+        manifest["sequential_batches"] = True
     manifest_path = args.output / "manifest.json"
     if manifest_path.exists() and read_json(manifest_path) != manifest:
         raise SystemExit("The output directory contains another audit plan")
@@ -338,7 +352,7 @@ def main():
     if not key:
         raise SystemExit("The dedicated OpenRouter audit key is missing")
     settings = Settings(model=MODEL, openrouter_key=key, llm_base_url="")
-    with ThreadPoolExecutor(max_workers=4) as pool:
+    with ThreadPoolExecutor(max_workers=1 if args.serial else 4) as pool:
         review_futures = {"rubric": [], "scoring": []}
 
         def schedule_reviews(cohort, answers, suffix=""):
@@ -358,7 +372,8 @@ def main():
                 schedule_reviews([c for c in cards if str(c["id"]) in answers], answers, "-ready")
 
         wording_results, wording_failures, wording_batches = run_phase(
-            settings, state_dir, "wording", wording_jobs, after_initial=schedule_ready, allow_submit=args.run)
+            settings, state_dir, "wording", wording_jobs, after_initial=None if args.serial else schedule_ready,
+            allow_submit=args.run)
         wording = flatten(wording_results)
         write_json(state_dir / "wording.json", wording)
         if wording_failures:

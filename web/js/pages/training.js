@@ -1,22 +1,26 @@
 "use strict";
 
 let sessionSkill = null;
+let sessionQuestion = null;
 
-function showStart(topic = "all", skill = null) {
+function showStart(topic = "all", skill = null, question = null) {
   if (live.running) live.pause("Выбор новой тренировки открыт. Текущий вопрос сохранён.");
   sessionSkill = skill;
+  sessionQuestion = question;
   const topicField = $("#session-topic");
   topicField.innerHTML = `<option value="all">Все темы · ${state.config.cards} вопросов</option>` + state.config.topics.map((item) => `<option value="${item.id}" ${item.count ? "" : "disabled"}>${escapeHTML(item.name)} · ${item.count ? item.count + " вопросов" : "скоро"}</option>`).join("");
   topicField.value = topic;
-  topicField.disabled = Boolean(skill);
+  topicField.disabled = Boolean(skill || question);
   const skillLabel = $("#session-skill");
-  skillLabel.textContent = skill?.name ?? "";
-  skillLabel.hidden = !skill;
+  skillLabel.textContent = question?.title ?? skill?.name ?? "";
+  skillLabel.hidden = !(skill || question);
   const levelField = $("#session-level");
+  levelField.disabled = Boolean(question);
   for (const option of levelField.options) {
     option.disabled = Boolean(skill && option.value !== "all" && !skill.levels[option.value]);
   }
-  if (levelField.selectedOptions[0]?.disabled) levelField.value = "all";
+  if (question) levelField.value = question.level;
+  else if (levelField.selectedOptions[0]?.disabled) levelField.value = "all";
   const candidateLevel = storage.get("ml-candidate-level");
   $("#candidate-level").value = ["Junior", "Middle", "Senior"].includes(candidateLevel) ? candidateLevel : "Middle";
   $("#prioritize-interviews").checked = storage.get("ml-interview-priority") !== "off";
@@ -27,7 +31,7 @@ function showStart(topic = "all", skill = null) {
 function updateSessionCounts() {
   const topicId = $("#session-topic").value;
   const level = $("#session-level").value;
-  const available = sessionSkill ? (level === "all" ? sessionSkill.total : sessionSkill.levels[level]) : state.config.topics.reduce((count, topic) => {
+  const available = sessionQuestion ? 1 : sessionSkill ? (level === "all" ? sessionSkill.total : sessionSkill.levels[level]) : state.config.topics.reduce((count, topic) => {
     if (topicId !== "all" && topicId !== topic.id) return count;
     return count + (level === "all" ? topic.count : topic.levels[level]);
   }, 0);
@@ -71,6 +75,7 @@ async function startSession(event) {
     applySession(await api("/sessions", { method: "POST", body: {
       topic: $("#session-topic").value, level: $("#session-level").value, candidate_level: candidateLevel,
       skill: sessionSkill?.id,
+      question_id: sessionQuestion?.id,
       count: Number($("#session-count").value) || 1, prioritize_interviews: prioritizeInterviews,
     } }));
     storage.set("ml-candidate-level", candidateLevel);

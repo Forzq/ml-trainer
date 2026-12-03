@@ -64,6 +64,32 @@ def test_full_session_and_history_survive_restart(tmp_path):
         assert client.get("/api/config").json()["cards"] == len(load_cards())
 
 
+def test_study_details_and_practice_a_selected_question(tmp_path):
+    with TestClient(create_app(settings_at(tmp_path))) as client:
+        headers = authenticated(client)
+        listing = client.get("/api/cards").json()["cards"]
+        question = next(card for card in listing if card["id"] == 2)
+        assert question["skill_id"]
+        assert not {"reference", "criteria", "study"} & question.keys()
+
+        details = client.get("/api/cards/2").json()
+        assert details["reference"]
+        assert {"title", "concept", "application", "example", "pitfalls"} == details["study"].keys()
+        assert sum(item["max_points"] for item in details["criteria"]) == 100
+        assert all("keywords" not in item for item in details["criteria"])
+        assert client.get("/api/cards/9999").status_code == 404
+
+        response = client.post("/api/sessions", json={"question_id": 2}, headers=headers)
+        assert response.status_code == 200
+        session = response.json()
+        assert session["total"] == 1
+        assert session["topic"] == question["topic_id"]
+        assert session["question"]["id"] == 2
+        assert not {"reference", "study"} & session["question"].keys()
+        assert client.post("/api/sessions", json={"question_id": 9999}, headers=headers).status_code == 404
+        assert client.post("/api/sessions", json={"question_id": 2, "topic": "nlp"}, headers=headers).status_code == 422
+
+
 def test_validation_duplicate_answers_and_local_request_protection(tmp_path):
     with TestClient(create_app(settings_at(tmp_path))) as client:
         assert client.post("/api/sessions", json={}).status_code == 403

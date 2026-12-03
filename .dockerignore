@@ -7,6 +7,7 @@
 !web/**
 !content/
 !content/questions.json
+!content/question-study.json
 !content/question-versions-v1.json
 **/__pycache__/
 **/.env

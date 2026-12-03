@@ -86,7 +86,7 @@ async function route() {
   state.page = nextPage;
   try {
     if (state.page === "home") await renderHome();
-    else if (state.page === "library") await renderLibrary();
+    else if (state.page === "library") await renderLibrary(path);
     else if (state.page === "progress") await renderProgress(path, previousPage !== "progress");
     else if (state.page === "history") await renderHistory();
     else if (state.page === "settings") renderSettings();

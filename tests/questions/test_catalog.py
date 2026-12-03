@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.questions.catalog import GITHUB_QUESTION_TAG, MOCK_INTERVIEW_TAG, TOPICS, load_cards
+from app.questions.study import study_guides
 from app.search.embeddings import Embeddings
 from app.server import create_app
 from app.storage.store import Store
@@ -26,6 +27,13 @@ def test_bank_preserves_the_original_ids_and_topic_distribution():
                                                     "Дисбаланс классов", "Линейная регрессия", "Регуляризация"]
     assert len({card["question"].casefold() for card in cards}) == len(cards)
     assert {card["interview_frequency"] for card in cards} == {1, 2, 3}
+
+
+def test_study_guides_cover_the_entire_bank():
+    cards = {card["id"]: card for card in load_cards()}
+    guides = study_guides()
+    assert guides.keys() == cards.keys()
+    assert all(guide.concept != cards[identifier]["reference"] for identifier, guide in guides.items())
 
 
 @pytest.mark.parametrize("failure", ["duplicate_id", "duplicate_question", "bad_level", "bad_topic", "bad_frequency", "missing_reference"])

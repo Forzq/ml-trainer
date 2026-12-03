@@ -17,6 +17,7 @@ class ProgressCatalog:
 
         self._topics = []
         self._groups = {}
+        self._question_skills = {}
         for topic in TOPICS:
             topic_id = topic["id"]
             question_bank = by_topic[topic_id]
@@ -42,10 +43,14 @@ class ProgressCatalog:
                 if key in self._groups:
                     raise ValueError(f"Duplicate progress skill {topic_id}/{info['id']}")
                 self._groups[key] = members
+                self._question_skills.update((card["id"], info["id"]) for card in members)
             self._topics.append((topic, groups))
 
     def cards_for(self, topic_id, skill_id):
         return self._groups.get((topic_id, skill_id))
+
+    def skill_for(self, question_id):
+        return self._question_skills.get(question_id)
 
     def snapshot(self, grades):
         topics = []
