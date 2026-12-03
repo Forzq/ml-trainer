@@ -38,7 +38,7 @@ function libraryViews(active) {
 
 async function renderLibrary([view, id, from] = []) {
   if (view === "map") { await renderQuestionMap(id); return; }
-  if (view === "question") { await renderQuestionStudy(id, from === "map"); return; }
+  if (view === "question") { await renderQuestionStudy(id, from); return; }
   setPage(`<div class="page-title"><div><h1>Банк вопросов</h1><p>Исследуй темы или найди вопрос для следующей практики.</p></div><button class="button primary small" data-action="start">Тренироваться ${icon("arrow")}</button></div><form id="search-form"><label class="sr-only" for="card-search">Поиск вопросов</label><div class="search-box">${icon("search")}<input id="card-search" value="${escapeHTML(state.query)}" maxlength="500" placeholder="Например: переобучение, mock-interview, github_ques" autocomplete="off"></div></form><div class="filter-row">${[{ id: "all", name: "Все темы" }, ...state.config.topics].map((topic) => `<button class="chip ${state.libraryTopic === topic.id ? "active" : ""}" data-action="filter" data-topic="${topic.id}">${escapeHTML(topic.name)}</button>`).join("")}</div><p class="search-note" id="library-count" role="status"></p><div class="library-grid" id="library-results"><span class="spinner"></span></div>`, "Банк вопросов");
   $("#search-form").insertAdjacentHTML("beforebegin", libraryViews("list"));
   $("#search-form").addEventListener("submit", (event) => { event.preventDefault(); searchCards(); });

@@ -22,6 +22,8 @@ function updateLiveUI() {
   const start = panel.querySelector('[data-action="live-start"]');
   if (start) start.disabled = state.busy;
   const locked = live.running || state.busy;
+  const study = panel.closest(".chat-panel")?.querySelector('[data-action="review-study"]');
+  if (study) study.disabled = state.busy;
   for (const selector of ["#record-button", "#submit-answer", "#next-question", '[data-action="skip"]']) {
     if ($(selector)) $(selector).disabled = locked;
   }

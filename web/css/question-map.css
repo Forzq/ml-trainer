@@ -31,24 +31,31 @@
 .question-map-canvas.is-dragging { cursor: grabbing; }
 .question-map-canvas:focus-visible { outline: 2px solid #a68ae0; }
 .question-map-search { position: absolute; z-index: 3; left: 14px; top: 14px; width: min(320px, calc(100% - 28px)); }
-.question-map-search .search-box {
-  margin: 0;
+.question-map-search-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 2px 12px;
   min-height: 42px;
   background: var(--surface);
   color: var(--muted);
   border: 1px solid var(--line);
+  border-radius: 9px;
   box-shadow: 0 5px 16px #15112316;
 }
-.question-map-search .search-box input {
+.question-map-search-field svg { width: 17px; height: 17px; }
+.question-map-search-field input {
+  flex: 1;
   min-width: 0;
-  padding: 8px 0 8px 9px;
+  padding: 8px 0;
+  color: var(--ink);
   font-size: 14px;
   background: transparent;
   border: 0;
-  box-shadow: none;
+  outline: none;
 }
-.question-map-search .search-box:focus-within { border-color: #a68ae0; }
+.question-map-search-field input::placeholder { color: var(--muted); opacity: 1; }
+.question-map-search-field:focus-within { border-color: #a68ae0; }
 .question-map-results {
   max-height: min(300px, 45dvh);
   overflow-y: auto;

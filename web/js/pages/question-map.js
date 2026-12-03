@@ -14,7 +14,7 @@ async function renderQuestionMap(id) {
       <p class="sr-only" id="question-map-help">Колесо или клавиши плюс и минус меняют масштаб. Перетаскивание и стрелки двигают карту. Home показывает всю карту.</p>
       <form class="question-map-search" role="search">
         <label class="sr-only" for="question-map-query">Поиск на карте</label>
-        <div class="search-box">${icon("search")}<input id="question-map-query" placeholder="Поиск вопросов" maxlength="160" autocomplete="off"></div>
+        <div class="question-map-search-field">${icon("search")}<input id="question-map-query" placeholder="Поиск вопросов" maxlength="160" autocomplete="off"></div>
         <div class="question-map-results" hidden></div>
       </form>
       <p class="question-map-loading" role="status">Загружаем карту…</p>

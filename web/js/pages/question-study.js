@@ -1,11 +1,13 @@
 "use strict";
 
-async function renderQuestionStudy(id, fromMap) {
+async function renderQuestionStudy(id, from) {
   const identifier = /^[1-9]\d*$/.test(id ?? "") ? Number(id) : null;
-  const back = fromMap && identifier ? `#library/map/${identifier}` : "#library";
-  const backLabel = fromMap && identifier ? "К карте вопросов" : "К списку вопросов";
+  const fromTraining = from === "training" && state.session?.reviewing && state.session.question.id === identifier;
+  const fromMap = from === "map" && identifier;
+  const back = fromTraining ? "#training" : fromMap ? `#library/map/${identifier}` : "#library";
+  const backLabel = fromTraining ? "Вернуться к тренировке" : fromMap ? "К карте вопросов" : "К списку вопросов";
   setPage(`<article class="question-study">
-    <a class="question-study-back" href="${back}">← ${backLabel}</a>
+    <a class="question-study-back" href="${back}"><span aria-hidden="true">←</span> ${backLabel}</a>
     <div id="question-study-body"><p role="status">Загружаем разбор…</p></div>
   </article>`, "Банк вопросов");
   const body = $("#question-study-body");
@@ -13,16 +15,29 @@ async function renderQuestionStudy(id, fromMap) {
     if (!Number.isSafeInteger(identifier)) throw new Error("Вопрос не найден.");
     const card = await api(`/cards/${identifier}`);
     if (!body.isConnected) return;
+    const article = card.study?.sections ? card.study : null;
+    const practice = fromTraining ? "" : `<button type="button" class="button primary small" id="question-study-practice">Тренировать вопрос ${icon("arrow")}</button>`;
+    const prompt = `<p class="question-study-prompt">${escapeHTML(card.question)}</p>`;
     body.innerHTML = `
       <header class="question-study-heading">
         <div><p>${escapeHTML(card.topic)} · ${escapeHTML(card.level)}</p>
-        <h1 tabindex="-1">${escapeHTML(card.title)}</h1></div>
-        <button type="button" class="button primary small" id="question-study-practice">Тренировать вопрос ${icon("arrow")}</button>
+        <h1 tabindex="-1">${escapeHTML(article?.title ?? card.title)}</h1></div>
+        ${article ? "" : practice}
       </header>
-      <p class="question-study-prompt">${escapeHTML(card.question)}</p>
-      ${questionStudyGuide(card.study)}
-      <div class="question-study-review">${questionReviewDetails(card)}</div>`;
-    $("#question-study-practice").addEventListener("click", () => showStart(card.topic_id, null, card));
+      ${article ? questionStudyArticle(article) : prompt + questionStudyGuide(card.study)}
+      <div class="question-study-review">
+        ${article ? questionDetailSection("Вопрос для тренировки", prompt + practice) : ""}
+        ${questionReviewDetails(card)}
+      </div>
+      ${fromTraining ? '<div class="question-study-return"><a class="button primary" href="#training">Вернуться к тренировке</a></div>' : ""}`;
+    $("#question-study-practice")?.addEventListener("click", () => showStart(card.topic_id, null, card));
+    body.querySelector(".question-study-contents")?.addEventListener("click", (event) => {
+      const target = event.target.closest("button[data-study-target]")?.dataset.studyTarget;
+      if (!target) return;
+      const heading = document.getElementById(target);
+      heading.scrollIntoView({ block: "start" });
+      heading.focus({ preventScroll: true });
+    });
     body.querySelector("h1").focus({ preventScroll: true });
     document.documentElement.scrollTop = 0;
   } catch (error) {
@@ -46,6 +61,42 @@ function questionStudyGuide(study) {
       <h3>${title}</h3><p>${escapeHTML(content)}</p>
     </section>`).join("")}</div>
   </section>`;
+}
+
+function questionStudyArticle(article) {
+  const paragraph = (text) => `<p>${escapeHTML(text)}</p>`;
+  return `<div class="question-study-reading">
+    <nav class="question-study-contents" aria-label="Содержание конспекта">
+      <h2>Содержание</h2>
+      <ul>${article.sections.map(({ title }, index) =>
+        `<li><button type="button" class="text-button" data-study-target="study-section-${index}">${escapeHTML(title)}</button></li>`).join("")}</ul>
+    </nav>
+    <div class="question-study-article">
+      <p class="question-study-lead">${escapeHTML(article.lead)}</p>
+      ${article.sections.map(({ title, paragraphs, formula, table, flow }, index) => `<section>
+        <h2 tabindex="-1" id="study-section-${index}">${escapeHTML(title)}</h2>
+        ${paragraph(paragraphs[0])}
+        ${flow ? `<ol class="question-study-flow">${flow.map(([label, detail]) =>
+          `<li><strong>${escapeHTML(label)}</strong><span>${escapeHTML(detail)}</span></li>`).join("")}</ol>` : ""}
+        ${formula ? `<p class="question-study-formula">${escapeHTML(formula)}</p>` : ""}
+        ${paragraphs.slice(1).map(paragraph).join("")}
+        ${table ? questionStudyTable(table) : ""}
+      </section>`).join("")}
+    </div>
+  </div>`;
+}
+
+function questionStudyTable(table) {
+  return `<div class="question-study-table" role="region" aria-label="${escapeHTML(table.caption)}" tabindex="0">
+    <table>
+      <caption>${escapeHTML(table.caption)}</caption>
+      <thead><tr>${table.headers.map((value) => `<th scope="col">${escapeHTML(value)}</th>`).join("")}</tr></thead>
+      <tbody>${table.rows.map(([heading, ...values]) => `<tr>
+        <th scope="row">${escapeHTML(heading)}</th>
+        ${values.map((value) => `<td>${escapeHTML(value)}</td>`).join("")}
+      </tr>`).join("")}</tbody>
+    </table>
+  </div>`;
 }
 
 function questionDetailSection(label, content) {

@@ -74,7 +74,8 @@ def test_study_details_and_practice_a_selected_question(tmp_path):
 
         details = client.get("/api/cards/2").json()
         assert details["reference"]
-        assert {"title", "concept", "application", "example", "pitfalls"} == details["study"].keys()
+        assert {"title", "lead", "sections"} == details["study"].keys()
+        assert details["study"]["sections"]
         assert sum(item["max_points"] for item in details["criteria"]) == 100
         assert all("keywords" not in item for item in details["criteria"])
         assert client.get("/api/cards/9999").status_code == 404

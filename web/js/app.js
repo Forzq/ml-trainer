@@ -68,19 +68,27 @@ window.addEventListener("pywebviewready", syncTheme);
 window.addEventListener("storage", (event) => { if (event.key === "ml-theme") { window.MLTheme.set(event.newValue); } });
 syncTheme();
 
+let readingTrainingStudy = false;
+
 async function route() {
   if (!state.config) return;
   if (state.busy) { toast("Дождись завершения запроса."); history.replaceState(null, "", `#${state.page}`); return; }
   const [page, ...path] = location.hash.slice(1).split("/");
   const nextPage = ["home", "library", "progress", "history", "training", "settings"].includes(page) ? page : "home";
   const previousPage = state.page;
+  const opensTrainingStudy = nextPage === "library" && path[0] === "question" && path[2] === "training"
+    && state.session?.reviewing && path[1] === String(state.session.question.id);
+  const returnsFromStudy = readingTrainingStudy && nextPage === "training";
   if (live.enabled) {
     if (nextPage === "settings") {
       if (live.running) live.pause("Настройки открыты. Вернись к тренировке и нажми «Продолжить».");
-    } else if (!(state.page === "settings" && nextPage === "training" && live.paused)) {
+    } else if (opensTrainingStudy) {
+      if (live.running) live.pause("Конспект открыт. Вернись к тренировке и нажми «Продолжить».");
+    } else if (!((returnsFromStudy || (previousPage === "settings" && nextPage === "training")) && live.paused)) {
       live.stop();
     }
   }
+  readingTrainingStudy = opensTrainingStudy;
   cancelSpeech();
   discardRecording();
   state.page = nextPage;
@@ -92,6 +100,7 @@ async function route() {
     else if (state.page === "settings") renderSettings();
     else {
       renderTraining();
+      if (returnsFromStudy) $('[data-action="review-study"]')?.focus();
       if (state.liveNext && state.session?.question) { state.liveNext = false; await live.start({ prepared: true }); }
       else if (state.speakNext && state.session?.question) { state.speakNext = false; speak(state.session.question.question); }
     }
@@ -129,6 +138,9 @@ document.addEventListener("click", async (event) => {
     }
     else if (action === "stop-preview") cancelSpeech();
     else if (action === "resume") location.hash = "training";
+    else if (action === "review-study" && state.session?.reviewing) {
+      location.hash = `library/question/${state.session.question.id}/training`;
+    }
     else if (action === "next") await nextQuestion();
     else if (action === "finish") await finishSession();
     else if (action === "skip") { discardRecording(); await submitAnswer(null, true); }
