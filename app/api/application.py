@@ -1,13 +1,14 @@
 """Composition root: initialize services and mount feature routers."""
 import logging
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from functools import partial
 from urllib.parse import urlsplit
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from app.core.config import ROOT, Settings
+from app.integrations.openrouter import create_stream_client
 from app.storage.store import Store
 from app.audio.speech import Speech
 from app.training.reader import SessionReader
@@ -47,18 +48,22 @@ def create_app(settings: Settings | None = None):
         store = Store(settings)
         app.state.store = store
         try:
-            app.state.sessions = SessionReader(store)
-            app.state.token = secrets.token_urlsafe(32)
-            app.state.speech = Speech(settings)
-            app.state.training = TrainingService(
-                store, app.state.sessions, settings,
-                evaluate=evaluate, discuss=discuss,
-                reserve_provider=partial(
-                    access.quotas.consume_provider, account_limit=settings.beta_identity_daily_limit,
-                    total_limit=settings.beta_total_daily_limit,
-                ) if access else None,
-            )
-            yield
+            async with AsyncExitStack() as resources:
+                stream_client = None
+                if settings.ai_enabled:
+                    stream_client = await resources.enter_async_context(create_stream_client(settings))
+                app.state.sessions = SessionReader(store)
+                app.state.token = secrets.token_urlsafe(32)
+                app.state.speech = Speech(settings)
+                app.state.training = TrainingService(
+                    store, app.state.sessions, settings,
+                    evaluate=evaluate, discuss=discuss, stream_client=stream_client,
+                    reserve_provider=partial(
+                        access.quotas.consume_provider, account_limit=settings.beta_identity_daily_limit,
+                        total_limit=settings.beta_total_daily_limit,
+                    ) if access else None,
+                )
+                yield
         finally:
             store.close()
 

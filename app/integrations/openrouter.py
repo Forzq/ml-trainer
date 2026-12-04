@@ -3,9 +3,11 @@ import json
 import logging
 import math
 import re
+from contextlib import suppress
 from urllib.parse import urlsplit
 
 import httpx
+from anyio import move_on_after
 from pydantic import ValidationError
 
 LOG = logging.getLogger("ml-trainer.trainer")
@@ -86,6 +88,20 @@ def completion_payload(settings, model, messages, *, max_tokens, json_mode):
     return payload
 
 
+def _trainer_payload(settings, messages, json_mode):
+    payload = completion_payload(settings, settings.trainer_model_name, messages, max_tokens=2000, json_mode=json_mode)
+    if settings.llm_base_url:
+        return payload
+    if settings.openrouter_provider_sort in ("latency", "throughput"):
+        payload["provider"] = {"sort": settings.openrouter_provider_sort, "allow_fallbacks": True}
+    effort = settings.openrouter_trainer_reasoning_effort
+    if effort in ("none", "minimal", "low", "medium", "high", "xhigh", "max"):
+        payload["reasoning"] = {"effort": effort}
+    if settings.openrouter_trainer_temperature is not None:
+        payload["temperature"] = settings.openrouter_trainer_temperature
+    return payload
+
+
 def chat_completion(settings, messages, *, operation, parse, json_mode=False):
     """Send one completion and parse it without logging private content."""
     model = settings.trainer_model_name
@@ -93,6 +109,56 @@ def chat_completion(settings, messages, *, operation, parse, json_mode=False):
         response = client.post(
             settings.completion_url,
             headers={"Authorization": f"Bearer {settings.completion_key}"},
-            json=completion_payload(settings, model, messages, max_tokens=2000, json_mode=json_mode),
+            json=_trainer_payload(settings, messages, json_mode),
         )
         return completion_content(response, operation, model, parse)
+
+
+def create_stream_client(settings):
+    limits = httpx.Limits(
+        max_keepalive_connections=max(4, settings.beta_max_in_flight),
+        keepalive_expiry=60,
+    )
+    return httpx.AsyncClient(timeout=90, proxy=settings.completion_proxy, limits=limits)
+
+
+async def completion_deltas(client, settings, messages, *, json_mode):
+    payload = _trainer_payload(settings, messages, json_mode)
+    payload["stream"] = True
+    async with client.stream(
+        "POST", settings.completion_url, json=payload,
+        headers={"Authorization": f"Bearer {settings.completion_key}", "Accept": "text/event-stream"},
+    ) as response:
+        response.raise_for_status()
+        finished = False
+        lines = response.aiter_lines()
+        async for line in lines:
+            if not line.startswith("data:"):
+                continue
+            data = line[5:].strip()
+            if data == "[DONE]":
+                if finished:
+                    # Read the HTTP terminator so the completed connection can return to the pool.
+                    with move_on_after(0.2), suppress(httpx.TransportError):
+                        async for _ in lines:
+                            pass
+                    return
+                break
+            chunk = json.loads(data)
+            if chunk.get("error"):
+                raise ValueError("Completion failed while streaming")
+            choices = chunk.get("choices") or []
+            if not choices:
+                continue
+            choice = choices[0]
+            reason = choice.get("finish_reason")
+            if reason is not None:
+                if reason != "stop":
+                    raise ValueError("Completion did not end normally")
+                finished = True
+            text = (choice.get("delta") or {}).get("content")
+            if text:
+                if not isinstance(text, str):
+                    raise ValueError("Completion delta is not text")
+                yield text
+        raise ValueError("Incomplete completion stream")

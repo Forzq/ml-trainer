@@ -1,10 +1,13 @@
 """Training session transitions, answer evaluation and follow-up discussion."""
 import json
 import uuid
-from contextlib import contextmanager
+from contextlib import aclosing, contextmanager
 from threading import Lock
 
 import httpx
+from starlette.concurrency import run_in_threadpool
+from app.training.evaluator import discussion_request, evaluation_request
+from app.training.streaming import trainer_stream
 from app.training.errors import TrainingError
 from app.training.scope import SCOPE_REFUSAL, obvious_redirect
 from app.questions.catalog import TOPICS
@@ -12,8 +15,15 @@ from app.questions.selection import select_questions
 from app.integrations.openrouter import log_model_failure
 
 
+MODEL_ERRORS = (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError)
+MODEL_FAILURES = {
+    "evaluate": "Модель не смогла проверить ответ. Проверь ключ, баланс и название модели. Ответ сохранён в поле ввода; можно повторить запрос.",
+    "discuss": "Тренер не смог ответить. Сообщение осталось в поле ввода; можно повторить запрос.",
+}
+
+
 class TrainingService:
-    def __init__(self, store, reader, settings, *, evaluate, discuss, reserve_provider=None):
+    def __init__(self, store, reader, settings, *, evaluate, discuss, stream_client, reserve_provider=None):
         self.store = store
         self.reader = reader
         self.settings = settings
@@ -21,6 +31,7 @@ class TrainingService:
         self._active_sessions = set()
         self.evaluate = evaluate
         self.discuss = discuss
+        self.stream_client = stream_client
         self.reserve_provider = reserve_provider
 
     def _admit_input(self, owner, text):
@@ -79,56 +90,96 @@ class TrainingService:
                        (session_id, topic, json.dumps([c["id"] for c in selected]), json.dumps(profile, ensure_ascii=False), json.dumps(snapshots, ensure_ascii=False), owner))
         return self.reader.state(session_id, owner=owner)
 
+    def _prepare_answer(self, session_id, body, owner):
+        state = self.reader.state(session_id, owner=owner)
+        if state["completed"]:
+            raise TrainingError(409, "Эта тренировка уже завершена.")
+        if state["reviewing"]:
+            raise TrainingError(409, "Ответ уже разобран. Можно обсудить его в чате или перейти к следующему вопросу.")
+        if body.question_id != state["question"]["id"]:
+            raise TrainingError(409, "Вопрос уже изменился. Обнови тренировку.")
+        text = body.answer.strip()
+        if not body.skip and not text:
+            raise TrainingError(422, "Напиши или запиши ответ.")
+        card = self.reader.card(session_id, body.question_id, owner=owner)
+        if not body.skip:
+            self._admit_input(owner, text)
+        return card, text, state["profile"]
+
+    def _save_answer(self, session_id, question_id, owner, text, result):
+        with self.store.connect() as db:
+            db.execute("INSERT INTO attempts(session_id,question_id,answer,feedback,score,mode) VALUES(?,?,?,?,?,?)",
+                       (session_id, question_id, text, json.dumps(result, ensure_ascii=False), result["score"], result["mode"]))
+        return {"evaluation": result, "session": self.reader.state(session_id, owner=owner)}
+
+    def _model_failure(self, operation, question_id, error):
+        log_model_failure(operation, self.settings.trainer_model_name, question_id, error)
+        return TrainingError(502, MODEL_FAILURES[operation])
+
     def answer(self, session_id, body, *, owner=""):
         with self._reserve_session(session_id, owner):
-            state = self.reader.state(session_id, owner=owner)
-            if state["completed"]:
-                raise TrainingError(409, "Эта тренировка уже завершена.")
-            if state["reviewing"]:
-                raise TrainingError(409, "Ответ уже разобран. Можно обсудить его в чате или перейти к следующему вопросу.")
-            if body.question_id != state["question"]["id"]:
-                raise TrainingError(409, "Вопрос уже изменился. Обнови тренировку.")
-            text = body.answer.strip()
-            if not body.skip and not text:
-                raise TrainingError(422, "Напиши или запиши ответ.")
-            card = self.reader.card(session_id, body.question_id, owner=owner)
+            card, text, profile = self._prepare_answer(session_id, body, owner)
             if body.skip:
                 result = {"score": 0, "feedback": "Ориентир для ответа: " + card["reference"],
                           "covered": [], "missing": [c["label"] for c in card["criteria"]], "mode": "skipped"}
             else:
-                self._admit_input(owner, text)
                 try:
-                    result = self.evaluate(card, text, self.settings, profile=state["profile"], voice=body.voice)
-                except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
-                    log_model_failure("evaluate", self.settings.trainer_model_name, body.question_id, error)
-                    raise TrainingError(502, "Модель не смогла проверить ответ. Проверь ключ, баланс и название модели. Ответ сохранён в поле ввода; можно повторить запрос.")
-            with self.store.connect() as db:
-                db.execute("INSERT INTO attempts(session_id,question_id,answer,feedback,score,mode) VALUES(?,?,?,?,?,?)",
-                           (session_id, body.question_id, text, json.dumps(result, ensure_ascii=False), result["score"], result["mode"]))
-            return {"evaluation": result, "session": self.reader.state(session_id, owner=owner)}
+                    result = self.evaluate(card, text, self.settings, profile=profile, voice=body.voice)
+                except MODEL_ERRORS as error:
+                    raise self._model_failure("evaluate", body.question_id, error) from None
+            return self._save_answer(session_id, body.question_id, owner, text, result)
+
+    def _prepare_discussion(self, session_id, body, owner):
+        state = self.reader.state(session_id, owner=owner)
+        if state["completed"] or not state["reviewing"]:
+            raise TrainingError(409, "Обсуждение доступно после разбора текущего вопроса.")
+        if state["question"]["id"] != body.question_id:
+            raise TrainingError(409, "Вопрос уже изменился. Обнови тренировку.")
+        text = body.message.strip()
+        if not text:
+            raise TrainingError(422, "Напиши уточнение.")
+        attempt = next(item for item in state["attempts"] if item["question"]["id"] == body.question_id)
+        card = self.reader.card(session_id, body.question_id, owner=owner)
+        self._admit_input(owner, text)
+        return card, text, attempt, state["profile"]
+
+    def _save_discussion(self, session_id, question_id, owner, text, result):
+        with self.store.connect() as db:
+            db.execute("INSERT INTO discussions(session_id,question_id,message,reply,mode) VALUES(?,?,?,?,?)",
+                       (session_id, question_id, text, result["reply"], result["mode"]))
+        return {"discussion": result, "session": self.reader.state(session_id, owner=owner)}
 
     def discussion(self, session_id, body, *, owner=""):
         with self._reserve_session(session_id, owner):
-            state = self.reader.state(session_id, owner=owner)
-            if state["completed"] or not state["reviewing"]:
-                raise TrainingError(409, "Обсуждение доступно после разбора текущего ответа.")
-            if state["question"]["id"] != body.question_id:
-                raise TrainingError(409, "Вопрос уже изменился. Обнови тренировку.")
-            text = body.message.strip()
-            if not text:
-                raise TrainingError(422, "Напиши или запиши уточнение.")
-            attempt = next(item for item in state["attempts"] if item["question"]["id"] == body.question_id)
-            card = self.reader.card(session_id, body.question_id, owner=owner)
-            self._admit_input(owner, text)
+            card, text, attempt, profile = self._prepare_discussion(session_id, body, owner)
             try:
-                result = self.discuss(card, attempt, text, self.settings, profile=state["profile"], voice=body.voice)
-            except (httpx.HTTPError, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
-                log_model_failure("discuss", self.settings.trainer_model_name, body.question_id, error)
-                raise TrainingError(502, "Тренер не смог ответить. Сообщение осталось в поле ввода; можно отправить ещё раз.")
-            with self.store.connect() as db:
-                db.execute("INSERT INTO discussions(session_id,question_id,message,reply,mode) VALUES(?,?,?,?,?)",
-                           (session_id, body.question_id, text, result["reply"], result["mode"]))
-            return {"discussion": result, "session": self.reader.state(session_id, owner=owner)}
+                result = self.discuss(card, attempt, text, self.settings, profile=profile, voice=body.voice)
+            except MODEL_ERRORS as error:
+                raise self._model_failure("discuss", body.question_id, error) from None
+            return self._save_discussion(session_id, body.question_id, owner, text, result)
+
+    async def stream_turn(self, session_id, body, *, owner, reviewing):
+        with self._reserve_session(session_id, owner):
+            if reviewing:
+                card, text, attempt, profile = await run_in_threadpool(self._prepare_discussion, session_id, body, owner)
+                messages, parse = discussion_request(card, attempt, text, self.settings, profile, body.voice)
+                operation, field, save = "discuss", "reply", self._save_discussion
+            else:
+                card, text, profile = await run_in_threadpool(self._prepare_answer, session_id, body, owner)
+                messages, parse = evaluation_request(card, text, self.settings, profile, body.voice)
+                operation, field, save = "evaluate", "feedback", self._save_answer
+            result = None
+            try:
+                async with aclosing(trainer_stream(self.stream_client, self.settings, messages, parse, field)) as events:
+                    async for event in events:
+                        if event["type"] == "result":
+                            result = event["data"]
+                        else:
+                            yield event
+            except MODEL_ERRORS as error:
+                raise self._model_failure(operation, body.question_id, error) from None
+            result = await run_in_threadpool(save, session_id, body.question_id, owner, text, result)
+            yield {"type": "result", "data": result}
 
     def next_question(self, session_id, body, *, owner=""):
         with self._reserve_session(session_id, owner):

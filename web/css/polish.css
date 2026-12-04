@@ -58,6 +58,14 @@
 .empty-state p, .history-item p { font-size: 12px; }
 .history-item h3 { font-size: 15px; }
 .message-text { font-size: 14px; line-height: 1.85; }
+.message-streaming .message-text::after {
+  content: "";
+  display: inline-block;
+  height: 0.9em;
+  margin-inline-start: 0.2em;
+  border-inline-end: 2px solid currentColor;
+  vertical-align: middle;
+}
 .message-name { font-size: 10px; }
 .message-avatar img { display: block; width: 100%; height: 100%; }
 .result-hero .result-symbol { display: block; margin-inline: auto; }

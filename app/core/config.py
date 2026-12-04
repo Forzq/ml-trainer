@@ -11,6 +11,19 @@ load_dotenv(ROOT / ".env")
 TrainerVoice = Literal["female", "male"]
 
 
+def _trainer_temperature() -> float | None:
+    value = os.getenv("OPENROUTER_TRAINER_TEMPERATURE", "").strip()
+    if not value:
+        return None
+    try:
+        temperature = float(value)
+    except ValueError:
+        raise ValueError("OPENROUTER_TRAINER_TEMPERATURE must be between 0 and 2.") from None
+    if not 0 <= temperature <= 2:
+        raise ValueError("OPENROUTER_TRAINER_TEMPERATURE must be between 0 and 2.")
+    return temperature
+
+
 @dataclass
 class Settings:
     data_dir: Path = ROOT / "data"
@@ -34,6 +47,10 @@ class Settings:
     llm_model: str = os.getenv("LLM_MODEL", "")
     llm_transcription_model: str = os.getenv("LLM_TRANSCRIPTION_MODEL", "")
     openrouter_proxy_url: str = os.getenv("OPENROUTER_PROXY_URL", "").strip()
+    openrouter_provider_sort: str = os.getenv("OPENROUTER_PROVIDER_SORT", "").strip().lower()
+    openrouter_trainer_reasoning_effort: str = os.getenv("OPENROUTER_TRAINER_REASONING_EFFORT", "").strip().lower()
+    openrouter_trainer_temperature: float | None = _trainer_temperature()
+    trainer_compact_discussion: bool = os.getenv("TRAINER_COMPACT_DISCUSSION", "").strip().lower() in {"1", "true", "yes"}
     transcription_cleanup_mode: str = os.getenv("TRANSCRIPTION_CLEANUP_MODE", "model").strip().lower()
     beta_origin: str = os.getenv("MOCKROOM_BETA_ORIGIN", "").strip().rstrip("/")
     beta_identity_daily_limit: int = int(os.getenv("MOCKROOM_BETA_USER_LIMIT", "30"))

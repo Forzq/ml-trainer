@@ -4,8 +4,33 @@ from unittest.mock import Mock, patch
 
 from fastapi.testclient import TestClient
 
+from app.core.config import Settings
+from app.questions.catalog import load_cards
 from app.server import create_app
+from app.training.evaluator import discussion_request
 from test_app import authenticated, settings_at
+
+
+def test_compact_discussion_retains_current_grade_and_three_latest_beta_turns():
+    settings = Settings(beta_origin="https://example.test", trainer_compact_discussion=True)
+    card = next(card for card in load_cards() if card["id"] == 12)
+    attempt = {"answer": "Начало " + "x" * 2500 + " конец", "score": 75, "feedback": "Подсказка",
+               "criterion_results": [{"id": "c1", "credit": 3, "evidence": "Цитата"}],
+               "discussion": [{"mode": "ai_scoped", "message": f"Вопрос {index}", "reply": "Ответ"}
+                              for index in range(5)]}
+    attempt["discussion"].append({"mode": "demo", "message": "Демо", "reply": "Демо"})
+    messages, _ = discussion_request(card, attempt, "Покажи пример", settings, None, "female")
+    context = json.loads(messages[1]["content"])
+    assert context["score"] == 75
+    assert context["criterion_results"] == attempt["criterion_results"]
+    assert context["prior_feedback"] == "Подсказка"
+    assert context["message"] == "Покажи пример"
+    assert context["original_answer"].startswith("Начало ") and context["original_answer"].endswith(" конец")
+    assert len(context["original_answer"]) < len(attempt["answer"])
+    assert [turn["message"] for turn in context["recent_discussion"]] == ["Вопрос 2", "Вопрос 3", "Вопрос 4"]
+    assert len(attempt["discussion"]) == 6
+    earlier, _ = discussion_request(card, attempt, "Вернись к первому примеру", settings, None, "female")
+    assert json.loads(earlier[1]["content"])["recent_discussion"][0]["message"] == "Вопрос 0"
 
 
 def start(client, headers, count=2):

@@ -153,11 +153,28 @@ async function submitAnswer(event, skip = false, { silent = false } = {}) {
   if ($("#next-question")) $("#next-question").disabled = true;
   $("#activity-label").textContent = reviewing ? "Отвечаю…" : "Разбираю ответ…";
   cancelSpeech();
+  const chat = $("#chat-messages");
+  let preview;
+  const showText = silent || skip || !state.config.ai ? undefined : (text) => {
+    if (!chat.isConnected || !text) return;
+    const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 48;
+    if (!preview) {
+      chat.insertAdjacentHTML("beforeend", messageHTML("assistant", ""));
+      preview = chat.lastElementChild;
+      preview.classList.add("message-streaming");
+      preview.setAttribute("aria-hidden", "true");
+      $("#activity-label").textContent = "Печатает…";
+    }
+    preview.querySelector(".message-text").textContent = text;
+    if (atBottom) chat.scrollTo({ top: chat.scrollHeight, behavior: "instant" });
+  };
   try {
     const question_id = state.session.question.id;
     const voice = trainerVoice();
     const body = reviewing ? { question_id, message: answer, voice } : { question_id, answer, skip, voice };
-    const result = await api(`/sessions/${state.session.id}/${reviewing ? "discuss" : "answer"}`, { method: "POST", body });
+    const result = await api(`/sessions/${state.session.id}/${reviewing ? "discuss" : "answer"}`, {
+      method: "POST", body, onText: showText,
+    });
     applySession(result.session);
     storage.remove(key);
     if (state.page === "training") {
@@ -180,7 +197,7 @@ async function submitAnswer(event, skip = false, { silent = false } = {}) {
     if ($("#next-question")) $("#next-question").disabled = false;
     if ($("#activity-label")) $("#activity-label").textContent = "Можно попробовать ещё раз";
     if (silent) throw error;
-  } finally { state.busy = false; updateLiveUI(); }
+  } finally { preview?.remove(); state.busy = false; updateLiveUI(); }
 }
 
 async function nextQuestion({ silent = false } = {}) {

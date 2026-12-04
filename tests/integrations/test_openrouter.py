@@ -7,7 +7,7 @@ import pytest
 
 from app.questions.rubric import Evaluation
 from app.core.config import Settings
-from app.integrations.openrouter import chat_completion, completion_content, log_model_failure
+from app.integrations.openrouter import _trainer_payload, chat_completion, completion_content, completion_payload, log_model_failure
 
 
 def response_with(content, finish_reason="stop"):
@@ -108,3 +108,18 @@ def test_openrouter_passes_its_proxy_to_httpx():
         client.return_value.__enter__.return_value.post.return_value = response_with("OK")
         assert chat_completion(settings, [], operation="evaluate", parse=str) == "OK"
     client.assert_called_once_with(timeout=90, proxy=proxy)
+
+
+def test_trainer_reasoning_and_temperature_are_optional_and_scoped():
+    settings = Settings(model="test-model", llm_base_url="", openrouter_trainer_reasoning_effort="low",
+                        openrouter_trainer_temperature=0.0)
+    trainer = _trainer_payload(settings, [], True)
+    assert trainer["reasoning"] == {"effort": "low"}
+    assert trainer["temperature"] == 0.0
+    transcript = completion_payload(settings, "transcript-model", [], max_tokens=300, json_mode=True)
+    assert not {"reasoning", "temperature"} & transcript.keys()
+
+    settings.llm_base_url = "https://api.deepseek.com"
+    direct = _trainer_payload(settings, [], True)
+    assert direct["thinking"] == {"type": "disabled"}
+    assert not {"reasoning", "temperature"} & direct.keys()
