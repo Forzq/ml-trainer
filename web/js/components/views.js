@@ -12,7 +12,7 @@ function interviewFrequencyHTML(rating) {
 }
 
 function messageHTML(kind, text, extra = "", speech = false) {
-  return `<div class="message ${kind}"><span class="message-avatar">${kind === "user" ? "Я" : '<img src="/static/mockroom-logo-purple.png" alt="" width="28" height="28">'}</span><div class="message-body"><div class="message-name">${kind === "user" ? "ТВОЙ ОТВЕТ" : "ML-ТРЕНЕР"}${speech ? `<button class="icon-button" data-action="speak" data-text="${escapeHTML(text)}" aria-label="Озвучить сообщение">${icon("sound")}</button>` : ""}</div><div class="message-text">${escapeHTML(text)}</div>${extra}</div></div>`;
+  return `<div class="message ${kind}"><span class="message-avatar">${kind === "user" ? "Я" : '<img src="/static/mockroom-logo-purple.png" alt="" width="28" height="28">'}</span><div class="message-body"><div class="message-name">${kind === "user" ? "ТВОЙ ОТВЕТ" : "ML-ТРЕНЕР"}${speech ? `<button class="icon-button" data-action="speak" data-text="${escapeHTML(text)}" aria-label="Озвучить сообщение">${icon("sound")}</button>` : ""}</div><div class="message-text"${kind === "assistant" ? " data-math" : ' data-math="explicit"'}>${escapeHTML(text)}</div>${extra}</div></div>`;
 }
 
 
@@ -25,11 +25,11 @@ function rubricHTML(attempt) {
     return `<div class="feedback-tags">${(attempt.covered || []).map((label) => `<span>✓ ${escapeHTML(label)}</span>`).join("")}${(attempt.missing || []).map((label) => `<span class="missing">${escapeHTML(label)}</span>`).join("")}</div>`;
   }
   const names = { correct: "Верно", partial: "Частично верно", incorrect: "Неверно", not_answered: "Не отвечено" };
-  return `<details class="rubric-breakdown"><summary>Разбор по критериям · ${attempt.score}/100</summary><p>Баллы учитывают верные части ответа. Дополнительные вопросы не влияют на оценку.</p>${attempt.criterion_results.map((row) => `<div class="rubric-row"><div><span class="rubric-status ${row.status}">${names[row.status] || "Проверено"}</span><strong>${row.earned_points}/${row.max_points}</strong></div><p>${escapeHTML(row.label)}</p>${row.evidence ? `<blockquote>${escapeHTML(row.evidence)}</blockquote>` : ""}</div>`).join("")}</details>`;
+  return `<details class="rubric-breakdown"><summary>Разбор по критериям · ${attempt.score}/100</summary><p>Баллы учитывают верные части ответа. Дополнительные вопросы не влияют на оценку.</p>${attempt.criterion_results.map((row) => `<div class="rubric-row"><div><span class="rubric-status ${row.status}">${names[row.status] || "Проверено"}</span><strong>${row.earned_points}/${row.max_points}</strong></div><p data-math>${escapeHTML(row.label)}</p>${row.evidence ? `<blockquote>${escapeHTML(row.evidence)}</blockquote>` : ""}</div>`).join("")}</details>`;
 }
 
 function followupsHTML(question) {
-  return question.followups?.length ? `<details class="optional-followups"><summary>Углубление · не влияет на балл</summary><p>Эти вопросы можно обсудить с тренером после основного ответа.</p><ol>${question.followups.map((text) => `<li>${escapeHTML(text)}</li>`).join("")}</ol></details>` : "";
+  return question.followups?.length ? `<details class="optional-followups"><summary>Углубление · не влияет на балл</summary><p>Эти вопросы можно обсудить с тренером после основного ответа.</p><ol>${question.followups.map((text) => `<li data-math>${escapeHTML(text)}</li>`).join("")}</ol></details>` : "";
 }
 
 

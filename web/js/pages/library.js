@@ -72,6 +72,7 @@ async function searchCards() {
   results.innerHTML = cards.length
     ? cards.map(libraryCardHTML).join("")
     : `<div class="empty-state"><h3>Пока нет вопросов</h3><p>Измени запрос, тему или сложность.</p></div>`;
+  renderMathWithin(results);
 }
 
 function libraryCardHTML(card) {
@@ -80,7 +81,7 @@ function libraryCardHTML(card) {
   const tags = [card.level, ...(topicTag ? [topicTag] : []), ...sourceTags];
   return `<article class="question-card">
     <div class="question-card-meta"><span class="eyebrow">${escapeHTML(card.topic)}</span>${interviewFrequencyHTML(card.interview_frequency)}</div>
-    <h3><a href="#library/question/${card.id}">${escapeHTML(card.title)}</a></h3><p>${escapeHTML(card.question)}</p>
+    <h3><a href="#library/question/${card.id}">${escapeHTML(card.title)}</a></h3><p data-math>${escapeHTML(card.question)}</p>
     <div class="question-card-footer">${tags.map((tag) => `<span class="tag">${escapeHTML(tag)}</span>`).join("")}
       <a class="text-button" href="#library/question/${card.id}">Читать разбор ${icon("arrow")}</a>
       <button class="text-button" data-action="topic" data-topic="${escapeHTML(card.topic_id)}">Практиковать тему ${icon("arrow")}</button>

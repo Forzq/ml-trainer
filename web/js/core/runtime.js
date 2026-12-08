@@ -81,6 +81,7 @@ function setPage(html, label) {
   const content = $("#app-content");
   if (typeof html === "string") content.innerHTML = html;
   else content.replaceChildren(html);
+  renderMathWithin(content);
   $("#page-label").textContent = label;
   document.querySelectorAll(".nav-link[data-page]").forEach((link) => {
     const active = link.dataset.page === state.page;

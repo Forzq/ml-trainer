@@ -157,6 +157,7 @@ class QuestionMapPage {
         this.detailCache.set(node.card.id, details);
       }
       content.innerHTML = questionMapDetails(details, node.neighbors);
+      renderMathWithin(this.panel);
     } catch (error) {
       if (error.name === "AbortError" || !content.isConnected) return;
       content.innerHTML = `<p role="alert">${escapeHTML(error.message)}</p>
@@ -169,7 +170,7 @@ function questionMapHeading(card) {
   return `<div class="question-map-detail-heading">
     <div><p>${escapeHTML(card.topic)} · ${card.level}</p><h2 tabindex="-1">${escapeHTML(card.title)}</h2></div>
     <button class="icon-button" type="button" data-map-control="close" aria-label="Закрыть вопрос">${icon("close")}</button>
-  </div><p class="question-map-question">${escapeHTML(card.question)}</p>`;
+  </div><p class="question-map-question" data-math>${escapeHTML(card.question)}</p>`;
 }
 
 function questionMapDetails(card, neighbors) {
