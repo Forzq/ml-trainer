@@ -90,8 +90,15 @@ def completion_payload(settings, model, messages, *, max_tokens, json_mode):
 
 def _trainer_payload(settings, messages, json_mode):
     payload = completion_payload(settings, settings.trainer_model_name, messages, max_tokens=2000, json_mode=json_mode)
-    if not settings.llm_base_url and settings.openrouter_provider_sort in ("latency", "throughput"):
+    if settings.llm_base_url:
+        return payload
+    if settings.openrouter_provider_sort in ("latency", "throughput"):
         payload["provider"] = {"sort": settings.openrouter_provider_sort, "allow_fallbacks": True}
+    effort = settings.openrouter_trainer_reasoning_effort
+    if effort in ("none", "minimal", "low", "medium", "high", "xhigh", "max"):
+        payload["reasoning"] = {"effort": effort}
+    if settings.openrouter_trainer_temperature is not None:
+        payload["temperature"] = settings.openrouter_trainer_temperature
     return payload
 
 

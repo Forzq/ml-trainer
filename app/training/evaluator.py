@@ -10,6 +10,14 @@ from app.integrations.openrouter import chat_completion
 from app.questions.rubric import CREDIT_RULES, Evaluation, prepare_card, score_evaluation
 
 
+EARLIER_DISCUSSION = re.compile(
+    r"\b(?:перв\w*\s+(?:пример\w*|реплик\w*|сообщени\w*)|"
+    r"в\s+начале\s+(?:разговора|обсуждения)|раньше|выше|"
+    r"earlier|above|first example|at the beginning)\b",
+    re.IGNORECASE,
+)
+
+
 def trainer_prompt(card, prompt):
     if direction_for_topic(card.get("topic_id", "")) == "devops":
         return (prompt.replace("ментор по машинному обучению", "ментор по DevOps")
@@ -74,6 +82,7 @@ def evaluate(card: dict, answer: str, settings: Settings, profile: dict | None =
 
 
 def discussion_request(card, attempt, message, settings, profile, voice):
+    compact = settings.trainer_compact_discussion and not EARLIER_DISCUSSION.search(message)
     context = {
         "profile": profile or attempt.get("profile") or {"candidate_level": "Middle", "specialization": card.get("topic", "ML")},
         "question_level": card["level"], "optional_followups": card.get("followups", []),
@@ -82,6 +91,14 @@ def discussion_request(card, attempt, message, settings, profile, voice):
         "criterion_results": attempt.get("criterion_results", []),
         "original_answer": attempt["answer"],
     }
+    if compact:
+        original_answer = context["original_answer"]
+        if len(original_answer) > 2400:
+            context["original_answer"] = original_answer[:1200] + "\n[…]\n" + original_answer[-1200:]
+        if context["criterion_results"]:
+            del context["criteria"]
+        if attempt.get("score") is not None:
+            context["score"] = attempt["score"]
     messages = [
         {"role": "system", "content": (
             "Ты ML-тренер и продолжаешь обсуждать один вопрос после первого разбора. "
@@ -111,11 +128,19 @@ def discussion_request(card, attempt, message, settings, profile, voice):
         {"role": "assistant", "content": attempt["feedback"]},
     ]
     messages[0]["content"] = trainer_prompt(card, messages[0]["content"])
+    if compact:
+        messages[0]["content"] += (
+            " Если для ответа нужны детали из ранней части обсуждения, которых нет в контексте, "
+            "попроси ученика их повторить. Не делай выводов о том, что было сказано вне доступной истории."
+        )
     # Persist the full conversation, but bound the context sent on each API request.
     recent, size = [], 0
+    history_limit = 6000 if compact else 24000
     for turn in reversed(attempt.get("discussion", [])):
+        if compact and settings.beta_origin and turn["mode"] != "ai_scoped":
+            continue
         turn_size = len(turn["message"]) + len(turn["reply"])
-        if size + turn_size > 24000:
+        if size + turn_size > history_limit or (compact and len(recent) == 3):
             break
         recent.append(turn)
         size += turn_size

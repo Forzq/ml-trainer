@@ -5,7 +5,7 @@ from contextlib import aclosing, contextmanager
 from threading import Lock
 
 import httpx
-from starlette.concurrency import run_in_threadpool
+from anyio.to_thread import run_sync
 from app.training.evaluator import discussion_request, evaluation_request
 from app.training.streaming import trainer_stream
 from app.training.errors import TrainingError
@@ -167,11 +167,11 @@ class TrainingService:
     async def stream_turn(self, session_id, body, *, owner, reviewing):
         with self._reserve_session(session_id, owner):
             if reviewing:
-                card, text, attempt, profile = await run_in_threadpool(self._prepare_discussion, session_id, body, owner)
+                card, text, attempt, profile = await run_sync(self._prepare_discussion, session_id, body, owner)
                 messages, parse = discussion_request(card, attempt, text, self.settings, profile, body.voice)
                 operation, field, save = "discuss", "reply", self._save_discussion
             else:
-                card, text, profile = await run_in_threadpool(self._prepare_answer, session_id, body, owner)
+                card, text, profile = await run_sync(self._prepare_answer, session_id, body, owner)
                 messages, parse = evaluation_request(card, text, self.settings, profile, body.voice)
                 operation, field, save = "evaluate", "feedback", self._save_answer
             result = None
@@ -184,7 +184,7 @@ class TrainingService:
                             yield event
             except MODEL_ERRORS as error:
                 raise self._model_failure(operation, body.question_id, error) from None
-            result = await run_in_threadpool(save, session_id, body.question_id, owner, text, result)
+            result = await run_sync(save, session_id, body.question_id, owner, text, result)
             yield {"type": "result", "data": result}
 
     def next_question(self, session_id, body, *, owner=""):
