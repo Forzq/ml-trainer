@@ -2,7 +2,7 @@
 
 let progressRequest;
 
-const progressColor = (coverage) => `--progress-hue:${5 + coverage * 1.47};--progress-fill:${coverage}%`;
+const progressFill = (coverage) => `--progress-fill:${coverage}%`;
 const progressLink = (topic, skill) => `#progress${topic ? "/" + topic.id : ""}${skill ? "/" + skill.id : ""}`;
 
 async function renderProgress([topicId, skillId], refresh) {
@@ -66,12 +66,12 @@ function progressGraph(data, topic, selected) {
   return `<div class="progress-graph" style="--progress-rows:${rows}">
     <svg class="progress-edges" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
     <div class="progress-root">
-      <span aria-hidden="true">${topic ? escapeHTML(topic.symbol) : icon("map")}</span>
+      <span aria-hidden="true">${topic ? icon("topic-" + topic.id) : icon("map")}</span>
       <strong>${escapeHTML(topic?.name ?? "ML")}</strong>
       <small>${topic ? `${topic.coverage}% охвата` : `${data.totals.total} вопросов`}</small>
     </div>
     ${positions.map(({ node, x, y }) => `<a class="progress-node" href="${progressLink(topic ?? node, topic ? node : null)}" ${node === selected ? 'aria-current="location"' : ""}
-      style="--progress-x:${x}%;--progress-y:${y}%;${progressColor(node.coverage)}">
+      style="--progress-x:${x}%;--progress-y:${y}%;${progressFill(node.coverage)}">
       <strong>${escapeHTML(node.name)}</strong>
       <div class="progress-node-meta"><span>${node.mastered} / ${node.total} освоено</span><span>${node.coverage}%</span></div>
       <span class="progress-track-fill" aria-hidden="true"></span>
@@ -90,11 +90,11 @@ function progressDetail(data, topic, skill) {
         <div><dt>Освоил</dt><dd>${counts.mastered}</dd></div>
         <div><dt>Осталось освоить</dt><dd>${counts.total - counts.mastered}</dd></div>
       </dl>
-      <p class="progress-rule">Вопрос засчитывается при лучшей AI-оценке от ${data.mastery_score} из 100. Цвет направления учитывает долю освоенных вопросов в каждой подтеме.</p>
+      <p class="progress-rule">Вопрос засчитывается при лучшей AI-оценке от ${data.mastery_score} из 100. Процент по направлению учитывает долю освоенных вопросов в каждой подтеме.</p>
     </aside>`;
   }
 
-  return `<aside class="progress-detail" aria-labelledby="progress-detail-title" style="${progressColor(skill.coverage)}">
+  return `<aside class="progress-detail" aria-labelledby="progress-detail-title" style="${progressFill(skill.coverage)}">
     <div class="progress-detail-heading"><h2 id="progress-detail-title" tabindex="-1">${escapeHTML(skill.name)}</h2><span>${skill.coverage}%</span></div>
     <span class="progress-track-fill" aria-hidden="true"></span>
     <p class="progress-detail-count">${skill.mastered} из ${skill.total} освоено</p>

@@ -8,8 +8,8 @@ function updateLiveUI() {
   if (panel.dataset.mode !== key) {
     panel.dataset.mode = key;
     panel.innerHTML = live.enabled
-      ? `<div class="live-heading"><span class="live-badge">● LIVE TRAINING</span><div class="live-actions"><button class="button small" data-action="${live.paused ? "live-resume" : "live-pause"}">${live.paused ? "Продолжить" : "Пауза"}</button><button class="text-button" data-action="live-manual">Обычный режим</button><button class="text-button" data-action="live-finish">Завершить</button></div></div><p class="live-status" role="status" aria-live="polite"></p><div class="live-meter" aria-hidden="true"><i></i></div><small>Команды: «повтори вопрос», «следующий вопрос», «пауза», «заверши тренировку». После разбора — 6 секунд на уточнение.</small>`
-      : `<div class="live-heading"><div><strong>Голосовой диалог</strong><p>Слушай вопросы и отвечай без кнопок.</p></div><button class="button small" data-action="live-start">Включить</button></div>`;
+      ? `<div class="live-heading"><span class="live-badge">Голосовой диалог</span><div class="live-actions"><button class="button small" data-action="${live.paused ? "live-resume" : "live-pause"}">${live.paused ? "Продолжить" : "Пауза"}</button><button class="text-button" data-action="live-manual">Обычный режим</button><button class="text-button" data-action="live-finish">Завершить</button></div></div><p class="live-status" role="status" aria-live="polite"></p><div class="live-meter" aria-hidden="true"><i></i></div><details class="live-help" ${matchMedia("(min-width: 611px)").matches ? "open" : ""}><summary>Голосовые команды</summary><p>«Повтори вопрос», «следующий вопрос», «пауза», «заверши тренировку». После разбора есть 6 секунд на уточнение.</p></details>`
+      : `<div class="live-heading"><div><strong>Голосовой диалог</strong><p>Ответы без нажатия кнопок</p></div><button class="button small" data-action="live-start">Включить</button></div>`;
   }
   if (live.enabled) {
     const status = panel.querySelector(".live-status");

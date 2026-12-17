@@ -69,10 +69,24 @@ def main():
                 page.route("**/api/speech", unexpected_voice_request)
                 page.route("**/api/transcribe", unexpected_voice_request)
                 page.goto(url)
-                expect(page.get_by_role("heading", name="Время разобраться в ML")).to_be_visible()
+                expect(page.get_by_role("heading", name="Практика ML-интервью")).to_be_visible()
                 assert page.locator(".topic-card").count() == 6
                 expect(page.locator(".topic-card").filter(has_text="Системный дизайн")).to_be_visible()
                 assert page.locator(".topic-card:disabled").count() == 0
+                assert page.locator(".topic-card").evaluate_all("""rows => rows.every(row => {
+                    const topic = state.config.topics.find(item => item.id === row.dataset.topic);
+                    const counts = [...row.querySelectorAll('.topic-level')];
+                    return counts.length === 3 && ['Junior', 'Middle', 'Senior'].every((level, index) =>
+                        counts[index].textContent.trim() === level + ' ' + topic.levels[level]);
+                })""")
+                for width in (320, 390, 610, 768, 900, 1180, 1360):
+                    page.set_viewport_size({"width": width, "height": 1000})
+                    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+                    assert page.locator(".topic-card").evaluate_all("""rows => rows.every(row => {
+                        const arrow = row.querySelector(':scope > svg').getBoundingClientRect();
+                        const total = row.querySelector('.topic-total').getBoundingClientRect();
+                        return total.right <= arrow.left && Math.abs(total.y + total.height / 2 - arrow.y - arrow.height / 2) < 1;
+                    })"""), width
                 page.locator(".topic-card").filter(has_text="Системный дизайн").click()
                 expect(page.locator("#session-topic")).to_have_value("ml_system_design")
                 page.locator("#session-level").select_option("Middle")
@@ -378,9 +392,9 @@ def main():
                 assert page.locator(".result-numbers").evaluate("row => row.scrollWidth <= row.clientWidth")
                 page.get_by_role("button", name="На главную", exact=True).click()
                 page.set_viewport_size({"width": 390, "height": 844})
-                expect(page.get_by_role("heading", name="Время разобраться в ML")).to_be_visible()
+                expect(page.get_by_role("heading", name="Практика ML-интервью")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Mobile layout overflows"
-                page.screenshot(path=str(ROOT / "logs/preview-mobile.png"), full_page=True)
+                page.screenshot(path=str(ROOT / "logs/preview-mobile.png"))
                 settings_link.click()
                 expect(page.get_by_role("heading", name="Настройки", exact=True)).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), "Mobile settings overflow"
@@ -428,7 +442,7 @@ def main():
                 page.set_viewport_size({"width": 1360, "height": 1000})
                 page.screenshot(path=str(ROOT / "logs/preview-history.png"), full_page=True)
                 page.get_by_role("link", name="Обзор", exact=True).click()
-                expect(page.get_by_role("heading", name="Время разобраться в ML")).to_be_visible()
+                expect(page.get_by_role("heading", name="Практика ML-интервью")).to_be_visible()
                 page.get_by_role("button", name="Начать тренировку", exact=True).click()
                 page.locator("#session-topic").select_option("all")
                 page.locator("#session-level").select_option("Junior")
@@ -483,6 +497,12 @@ def main():
                 page.locator('#start-form button[type="submit"]').click()
                 page.wait_for_function("state.session?.topic === 'classical_ml' && !!document.querySelector('#answer-input')")
                 assert page.evaluate("state.session.question.id") in metric_ids
+                page.route("**/api/config", lambda route: route.fulfill(status=401, json={"detail": "Вход"}))
+                page.reload()
+                expect(page.get_by_label("Код приглашения")).to_be_visible()
+                expect(page.locator(".sidebar")).to_be_hidden()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.screenshot(path=str(ROOT / "logs/preview-signin.png"))
                 assert errors == [], errors
                 browser.close()
                 print(json.dumps({"result": "passed", "checks": ["dark default", "theme switching and persistence", "home", "settings", "topic session", "draft restore", "demo evaluation", "skip", "results", "history", "vector search", "microphone recording and release", "Fish playback and stop", "late TTS response cancellation", "automatic feedback narration", "manual replay while auto off", "live volume without new request", "zero volume", "voice preferences persistence", "mobile layout", "global counters beyond 30 sessions", "history pagination and old session replay", "balanced all-topic session", "progress graph and skill practice"], "javascript_errors": errors}, ensure_ascii=False))

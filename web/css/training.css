@@ -1,0 +1,79 @@
+/* Training and read-only conversations */
+.training-layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(204px, 18vw, 264px); gap: 20px; align-items: start; }
+.chat-panel, .side-card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.training-side { display: grid; gap: 16px; }
+.side-card { padding: 20px; }
+.side-card h3 { font-size: 15px; }
+.progress-number { margin-block: 12px; font-size: 28px; font-weight: 500; }
+.progress-number span { font-size: 16px; color: var(--muted); }
+.progress-track, .live-meter { height: 4px; background: var(--line); border-radius: 4px; overflow: hidden; }
+.progress-track > div, .live-meter i { display: block; height: 100%; background: var(--accent); }
+.side-card small { display: block; margin-top: 8px; color: var(--muted); }
+.session-topic { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 16px; color: var(--secondary); font-size: 13px; }
+.live-panel, .chat-header, .next-panel { padding: 16px 20px; }
+.live-panel { border-bottom: 1px solid var(--line); }
+.live-heading, .live-actions, .chat-header, .next-panel, .composer-actions {
+  display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+}
+.live-heading p, .live-panel small, .next-panel p { margin-top: 4px; color: var(--muted); font-size: 13px; }
+.live-badge { color: var(--accent); font-weight: 600; }
+.live-panel:is([data-phase=listening],[data-phase=followup]) .live-badge { color: var(--positive); }
+.live-meter { margin: 12px 0; }
+.live-status { margin-top: 8px; }
+.live-help { font-size: 13px; color: var(--muted); line-height: 1.6; }
+.live-help summary { color: var(--secondary); }
+.live-help p { margin-top: 8px; }
+.chat-header { color: var(--secondary); font-size: 13px; }
+.chat-status { display: inline-flex; gap: 8px; align-items: center; }
+.status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+.chat-messages { padding: 12px 20px 24px; min-height: 180px; max-height: clamp(320px, 46vh, 620px); overflow-y: auto; }
+.message { display: flex; gap: 12px; }
+.message + .message { margin-top: 24px; }
+.message-avatar { display: grid; place-items: center; width: 28px; height: 28px; flex: none; background: var(--raised); border-radius: 8px; }
+.message-avatar img { width: 100%; height: 100%; }
+.message.user .message-avatar { color: var(--secondary); font-size: 12px; }
+.message-body { min-width: 0; flex: 1; }
+.message-name { min-height: 28px; display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; margin-bottom: 4px; }
+.message-name .icon-button { min-height: 28px; height: 28px; width: 28px; }
+.message-text { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 16px; line-height: 1.65; }
+.chat-messages > .message:first-child .message-text { font-weight: 500; font-size: 18px; line-height: 1.5; }
+.message.user .message-text { background: var(--raised); border-radius: 8px; padding: 12px 16px; }
+.conversation-divider { margin: 24px 0; padding-top: 16px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+.feedback-tags { margin-top: 12px; display: grid; gap: 4px; font-size: 13px; color: var(--positive); }
+.feedback-tags .missing { color: var(--warning); }
+.transcription-review { margin: 12px 0; font-size: 14px; color: var(--secondary); }
+.transcription-review p { margin: 8px 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.next-panel { border-top: 1px solid var(--line); background: var(--soft-accent); }
+.next-panel p { margin: 0; }
+.composer { border-top: 1px solid var(--line); padding: 20px; }
+.composer textarea { display: block; resize: vertical; min-height: 104px; max-height: 280px; line-height: 1.6; font-size: 16px; }
+.discussion-composer textarea { min-height: 80px; }
+.composer-actions, .composer > p { margin-top: 12px; }
+.composer-left { display: flex; gap: 8px; align-items: center; }
+.mic-button { padding-inline: 12px; font-size: 13px; }
+.composer .icon-button[aria-pressed=true] { color: var(--accent); background: var(--soft-accent); }
+.mic-button.recording { color: var(--danger); border-color: currentColor; }
+.composer-footnote { font-size: 12px; color: var(--muted); }
+#answer-shortcuts { display: flex; flex-wrap: wrap; gap: 8px 16px; }
+kbd { font: 12px var(--mono); background: var(--raised); border: 1px solid var(--control-line); border-radius: 4px; padding: 1px 4px; }
+@media (max-width: 850px) {
+  .training-layout { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .training-side { display: none; }
+}
+@media (max-width: 610px) {
+  .live-panel:has(.live-help) { padding-block: 12px; }
+  .live-panel:has(.live-help) .live-heading { gap: 4px; }
+  .live-actions { gap: 8px; }
+  .page-title:has(+ .training-layout) > div { flex: 1 1 148px; }
+  .page-title:has(+ .training-layout) p { font-size: 13px; }
+  .chat-header, .live-panel, .chat-messages, .composer, .next-panel { padding: 16px; }
+  .chat-header { padding-bottom: 0; }
+  .message { display: block; }
+  .message-avatar, #answer-shortcuts { display: none; }
+  .message-text { font-size: 15px; }
+  .chat-messages > .message:first-child .message-text { font-size: 17px; }
+  .message-name .icon-button { width: 36px; height: 36px; }
+  .composer-actions > .button, .next-panel .button { flex: 1 0 auto; }
+  .live-heading > div:first-child { flex: 1 0 140px; }
+  .live-heading p { font-size: 12px; }
+}

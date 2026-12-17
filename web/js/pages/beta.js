@@ -16,7 +16,8 @@ function showBetaLogin() {
   setPage(`
     <section class="beta-sign-in">
       <div class="beta-brand"><img src="/static/mockroom-logo-purple.png" alt="" width="48" height="48"><h1>Mockroom</h1></div>
-      <p>Введи код приглашения, чтобы открыть закрытую бету.</p>
+      <p>Тренажёр собеседований по ML</p>
+      ${lossSurface()}
       <form id="beta-login">
         <label class="field-label" for="invite-code">Код приглашения</label>
         <input id="invite-code" type="password" required maxlength="128" autocomplete="off"

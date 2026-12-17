@@ -7,7 +7,7 @@
     const value = theme === "light" ? "light" : "dark";
     document.documentElement.dataset.theme = value;
     document.documentElement.style.colorScheme = value;
-    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", value === "dark" ? "#101017" : "#f7f8fa");
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", value === "dark" ? "#121218" : "#f7f8fa");
     try { localStorage.setItem("ml-theme", value); } catch {}
     window.dispatchEvent(new CustomEvent("ml-theme-change", { detail: value }));
     return value;

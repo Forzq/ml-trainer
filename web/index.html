@@ -3,16 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101017">
+  <meta name="theme-color" content="#121218">
   <title>Mockroom — практика машинного обучения</title>
   <link rel="icon" href="/static/mockroom-logo-purple.png" type="image/png">
   <link rel="apple-touch-icon" href="/static/mockroom-logo-purple.png">
   <script src="/static/js/core/theme.js"></script>
   <link rel="stylesheet" href="/static/css/style.css">
   <link rel="stylesheet" href="/static/css/themes.css">
+  <link rel="stylesheet" href="/static/css/training.css">
   <link rel="stylesheet" href="/static/css/avatar.css">
   <link rel="stylesheet" href="/static/css/rubric.css">
-  <link rel="stylesheet" href="/static/css/polish.css">
+  <link rel="stylesheet" href="/static/css/home.css">
   <link rel="stylesheet" href="/static/css/settings.css">
   <link rel="stylesheet" href="/static/css/beta.css">
   <link rel="stylesheet" href="/static/css/progress.css">
@@ -52,15 +53,20 @@
     <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
     <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M6 18 18 6"/></symbol>
     <symbol id="i-db" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 4 16 4 16 0V5M4 12c0 4 16 4 16 0"/></symbol>
-    <symbol id="i-spark" viewBox="0 0 24 24"><path d="m12 3 2.5 6.5L21 12l-6.5 2.5L12 21l-2.5-6.5L3 12l6.5-2.5L12 3Z"/></symbol>
+    <symbol id="i-topic-classical_ml" viewBox="0 0 24 24"><path d="M3 19 21 5"/><circle cx="6" cy="8" r="2"/><circle cx="17" cy="16" r="2"/></symbol>
+    <symbol id="i-topic-data_science" viewBox="0 0 24 24"><path d="M3 20h18M5 16v-4m5 4V4m5 12V7m5 9v-6"/></symbol>
+    <symbol id="i-topic-nlp" viewBox="0 0 24 24"><path d="M5 4h14q2 0 2 2v10q0 2-2 2h-9l-6 4v-4q-1 0-1-2V6q0-2 2-2ZM7 9h10M7 13h6"/></symbol>
+    <symbol id="i-topic-cv" viewBox="0 0 24 24"><path d="M3 8V3h5m8 0h5v5M3 16v5h5m8 0h5v-5"/><circle cx="12" cy="12" r="4"/></symbol>
+    <symbol id="i-topic-dl" viewBox="0 0 24 24"><circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><circle cx="12" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><path d="m7 11 4-4m2 0 4 4m0 2-4 4m-2 0-4-4M7 12h10"/></symbol>
+    <symbol id="i-topic-ml_system_design" viewBox="0 0 24 24"><path d="M12 3 2 8l10 5 10-5ZM2 12l10 5 10-5M2 16l10 5 10-5"/></symbol>
     <symbol id="i-stop" viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/></symbol>
   </svg>
 
   <aside class="sidebar">
-    <a class="brand" href="#home" aria-label="Mockroom — главная"><img class="brand-mark" src="/static/mockroom-logo-purple.png" alt="" width="42" height="42"><span>Mockroom<small>практика ML-интервью</small></span></a>
+    <a class="brand" href="#home" aria-label="Mockroom — главная"><img class="brand-mark" src="/static/mockroom-logo-purple.png" alt="" width="42" height="42"><span>Mockroom</span></a>
     <nav aria-label="Основная навигация">
-      <a class="nav-link active" href="#home" data-page="home" aria-label="Обзор" title="Обзор"><svg><use href="#i-grid"/></svg><span class="nav-text">Обзор</span><span class="nav-dot"></span></a>
-      <a class="nav-link" href="#library" data-page="library" aria-label="Банк вопросов" title="Банк вопросов"><svg><use href="#i-cards"/></svg><span class="nav-text">Банк вопросов</span><span id="nav-count" class="nav-count">—</span></a>
+      <a class="nav-link active" href="#home" data-page="home" aria-label="Обзор" title="Обзор"><svg><use href="#i-grid"/></svg><span class="nav-text">Обзор</span></a>
+      <a class="nav-link" href="#library" data-page="library" aria-label="Банк вопросов" title="Банк вопросов"><svg><use href="#i-cards"/></svg><span class="nav-text"><span class="wide-name">Банк вопросов</span><span class="short-name">Вопросы</span></span><span id="nav-count" class="nav-count">—</span></a>
       <a class="nav-link" href="#progress" data-page="progress" aria-label="Прогресс" title="Прогресс"><svg><use href="#i-map"/></svg><span class="nav-text">Прогресс</span></a>
       <a class="nav-link" href="#history" data-page="history" aria-label="История" title="История"><svg><use href="#i-clock"/></svg><span class="nav-text">История</span></a>
     </nav>
@@ -84,12 +90,12 @@
         <span class="demo-badge" id="mode-badge" hidden></span>
       </div>
     </header>
-    <div id="app-content" class="page-content"><div class="loading-state"><span class="spinner"></span><p>Готовим пространство для практики…</p></div></div>
+    <div id="app-content" class="page-content"><div class="loading-state"><span class="spinner"></span><p>Загружаем вопросы…</p></div></div>
     <footer class="footer"><span>Mockroom</span><span>История сохраняется автоматически</span></footer>
   </main>
 
   <dialog id="start-dialog" class="modal">
-    <div class="modal-heading"><div><span class="eyebrow">НОВАЯ ТРЕНИРОВКА</span><h2>С чего начнём?</h2></div><button class="icon-button" id="close-start" aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
+    <div class="modal-heading"><h2>Новая тренировка</h2><button class="icon-button" id="close-start" aria-label="Закрыть"><svg><use href="#i-close"/></svg></button></div>
     <form id="start-form">
       <label class="field-label" for="session-mode">Режим</label>
       <select id="session-mode"><option value="manual">Текст и голос</option><option value="live">Голосовой диалог</option></select>

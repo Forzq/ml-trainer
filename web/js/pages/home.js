@@ -1,18 +1,46 @@
 "use strict";
 
+function topicRow(topic) {
+  const levels = ["Junior", "Middle", "Senior"].map(level =>
+    `<span class="topic-level"><span class="sr-only">${level} </span>${topic.levels[level] ?? 0}</span>`
+  ).join("");
+  return `<button class="topic-card" data-action="topic" data-topic="${escapeHTML(topic.id)}" ${topic.count ? "" : "disabled"}>
+    <span class="topic-title">${icon("topic-" + topic.id)}${escapeHTML(topic.name)}</span>
+    <span class="topic-description">${escapeHTML(topic.description)}</span>
+    ${levels}
+    <span class="topic-total">${topic.count ? `<span class="sr-only">Всего вопросов </span>${topic.count}` : "Скоро"}</span>
+    ${icon("arrow")}
+  </button>`;
+}
+
 async function renderHome() {
   const { answered, completed } = await api("/stats");
   if (state.page !== "home") return;
   const date = new Date().toLocaleDateString("ru-RU", { day: "numeric", month: "long" });
   const resume = state.session && !state.session.completed;
   setPage(`
-    <div class="intro"><div><h1>Время разобраться в ML</h1></div><span class="date-note">${escapeHTML(date)}</span></div>
-    ${resume ? `<div class="resume-banner"><span>Есть незавершённая тренировка · ${escapeHTML(topicName(state.session.topic))}</span><button class="text-button" data-action="resume">Продолжить ${icon("arrow")}</button></div>` : ""}
-    <section class="hero"><div class="hero-copy"><span class="hero-pill">${icon("spark")} ПОДГОТОВКА К ML-ИНТЕРВЬЮ</span><h2>Понимать глубже.<br><span>Отвечать увереннее.</span></h2><p>Объясняй идеи своими словами, замечай пробелы<br class="desktop-break"> и закрепляй знания — по одному вопросу за раз.</p><div class="hero-actions"><button class="button primary" data-action="start">Начать тренировку ${icon("arrow")}</button></div></div><div class="hero-art" aria-hidden="true"><div class="orbit"></div><div class="orbit second"></div><div class="voice-card"><div class="voice-label"><span class="status-dot"></span> Голосовая практика</div><div class="wave">${[9,17,25,15,33,41,27,46,35,21,31,19,11,17,8].map((height) => `<i style="--h:${height}px"></i>`).join("")}</div><div class="voice-caption">Объясняй. Обсуждай. Повторяй.</div></div><span class="float-tag">${icon("check")} Текстом или голосом</span></div></section>
-    <div class="metrics-strip"><div class="metric"><span class="metric-icon">${icon("cards")}</span><div><strong>${state.config.cards}</strong><small>вопросов в банке</small></div></div><div class="metric"><span class="metric-icon">${icon("check")}</span><div><strong>${answered}</strong><small>ответов в истории</small></div></div><div class="metric"><span class="metric-icon">${icon("clock")}</span><div><strong>${completed}</strong><small>тренировок завершено</small></div></div></div>
-    <div class="section-heading"><h2>Выбери направление</h2><button class="text-button" data-action="library">Весь банк вопросов ${icon("arrow")}</button></div>
-    <div class="topic-grid">${state.config.topics.map((topic) => `<button class="topic-card" data-action="topic" data-topic="${topic.id}" ${topic.count ? "" : 'disabled aria-disabled="true"'}><span class="topic-symbol">${topic.symbol}</span><h3>${escapeHTML(topic.name)}</h3><p>${escapeHTML(topic.description)}</p><div class="topic-meta"><span>${topic.count ? `${topic.count} вопросов` : "Скоро · вопросы ещё не добавлены"}</span>${icon("arrow")}</div></button>`).join("")}</div>
-    ${!state.config.ai ? `<div class="below-topics"><span>Демо-проверка ищет ключевые слова. Подключи AI для разбора по смыслу.</span><button class="text-button" data-action="settings">Подключения ${icon("arrow")}</button></div>` : ""}
+    ${resume ? `<div class="resume-banner"><span>Тренировка в процессе · ${escapeHTML(topicName(state.session.topic))}</span><button class="text-button" data-action="resume">Продолжить ${icon("arrow")}</button></div>` : ""}
+    <section class="hero">
+      <div class="hero-copy">
+        <h1>Практика ML-интервью</h1>
+        <p>Отвечай голосом или текстом. После каждого вопроса можно обсудить разбор с тренером.</p>
+        <button class="button primary" data-action="start">Начать тренировку ${icon("arrow")}</button>
+      </div>
+      ${lossSurface()}
+    </section>
+    <div class="metrics-strip">
+      <div class="metric"><strong>${state.config.cards}</strong><small>Вопросов в банке</small></div>
+      <div class="metric"><strong>${answered}</strong><small>Ответов в истории</small></div>
+      <div class="metric"><strong>${completed}</strong><small>Завершено тренировок</small></div>
+      <span class="date-note">${escapeHTML(date)}</span>
+    </div>
+    <section class="topics" aria-labelledby="topics-heading">
+      <div class="section-heading"><h2 id="topics-heading">Тренировка по темам</h2><button class="text-button" data-action="library">Банк вопросов ${icon("arrow")}</button></div>
+      <div class="topic-grid">
+        <div class="topic-header" aria-hidden="true"><span>Направление</span><span class="topic-level">Junior</span><span class="topic-level">Middle</span><span class="topic-level">Senior</span><span>Всего</span></div>
+        ${state.config.topics.map(topicRow).join("")}
+      </div>
+    </section>
+    ${!state.config.ai ? `<div class="below-topics"><span>В деморежиме ответы проверяются по ключевым словам</span><button class="text-button" data-action="settings">Подключить AI ${icon("arrow")}</button></div>` : ""}
   `, "Обзор");
 }
-

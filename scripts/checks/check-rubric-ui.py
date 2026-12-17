@@ -50,7 +50,7 @@ def main():
                     page = browser.new_page(viewport={"width":1360,"height":1000})
                     errors=[]; page.on("pageerror", lambda error: errors.append(str(error)))
                     page.goto(f"http://127.0.0.1:{port}")
-                    expect(page.get_by_role("heading", name="Время разобраться в ML")).to_be_visible()
+                    expect(page.get_by_role("heading", name="Практика ML-интервью")).to_be_visible()
                     page.evaluate("state.sound=false; showStart('cv')")
                     expect(page.locator("#candidate-level")).to_have_value("Middle")
                     page.get_by_role("button", name="Начать тренировку", exact=True).last.click()

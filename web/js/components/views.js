@@ -1,7 +1,7 @@
 "use strict";
 
 // Pure HTML renderers: no DOM mutation, application state or network requests.
-const icon = (name) => `<svg aria-hidden="true"><use href="#i-${name}"/></svg>`;
+const icon = (name) => `<svg aria-hidden="true"><use href="#i-${escapeHTML(name)}"/></svg>`;
 const escapeHTML = (value) => String(value ?? "").replace(/[&<>"']/g, (char) => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 
 function interviewFrequencyHTML(rating) {
@@ -12,7 +12,7 @@ function interviewFrequencyHTML(rating) {
 }
 
 function messageHTML(kind, text, extra = "", speech = false) {
-  return `<div class="message ${kind}"><span class="message-avatar">${kind === "user" ? "Я" : '<img src="/static/mockroom-logo-purple.png" alt="" width="28" height="28">'}</span><div class="message-body"><div class="message-name">${kind === "user" ? "ТВОЙ ОТВЕТ" : "ML-ТРЕНЕР"}${speech ? `<button class="icon-button" data-action="speak" data-text="${escapeHTML(text)}" aria-label="Озвучить сообщение">${icon("sound")}</button>` : ""}</div><div class="message-text">${escapeHTML(text)}</div>${extra}</div></div>`;
+  return `<div class="message ${kind}"><span class="message-avatar">${kind === "user" ? "Я" : '<img src="/static/mockroom-logo-purple.png" alt="" width="28" height="28">'}</span><div class="message-body"><div class="message-name">${kind === "user" ? "Твой ответ" : "ML-тренер"}${speech ? `<button class="icon-button" data-action="speak" data-text="${escapeHTML(text)}" aria-label="Озвучить сообщение">${icon("sound")}</button>` : ""}</div><div class="message-text">${escapeHTML(text)}</div>${extra}</div></div>`;
 }
 
 
@@ -49,4 +49,32 @@ function settingsHTML(config, { fish, speechReady }) {
 Поиск: ${escapeHTML(config.embedding)}${fish ? `
 Озвучка: ${escapeHTML(config.tts.model)}` : ""}</pre><p>${config.semantic ? "Поиск по смыслу через модель embeddings." : "Поиск по сходству слов. Для семантического поиска настрой OPENROUTER_EMBEDDING_MODEL."}</p></details>
     </div>`;
+}
+
+// Project a sample loss function onto the page, drawing the mesh back to front.
+// The curve is illustrative and independent of the user's scores.
+function lossSurface() {
+  const peak = (a, b) => Math.exp(-a * a - b * b);
+  const loss = (x, y) => 1.15 * peak((x + .42) * 2.8, (y + .24) * 2.1)
+    + .86 * peak((x - .52) * 3, (y - .18) * 2.6)
+    - .36 * peak(x * 3, y * 2) + .12 * Math.sin(4 * x + 3 * y);
+  const project = (x, y) => [
+    (240 + 171 * x - 55 * y).toFixed(1),
+    (156 + 45 * y + 10 * x - 110 * loss(x, y)).toFixed(1),
+  ].join(",");
+  const row = y => Array.from({ length: 49 }, (_, i) => project(i / 24 - 1, y));
+  let previous = row(-1);
+  let mesh = `<path d="M${previous.join(" ")}"/>`;
+  for (let i = 1; i <= 28; i++) {
+    const next = row(i / 14 - 1);
+    const columns = next.map((point, j) => `M${previous[j]}L${point}`).join("");
+    mesh += `<path class="mesh-band" d="M${previous.join(" ")}L${[...next].reverse().join(" ")}Z"/>
+      <path d="M${next.join(" ")}${columns}"/>`;
+    previous = next;
+  }
+  return `<svg class="loss-surface" viewBox="0 0 480 236" aria-hidden="true">
+    <g>${mesh}</g>
+    <path class="axis" d="M14 137V57m-3 4 3-4 3 4M14 137l46 3m-4-3 4 3-5 3M14 137l27-22m-5 0h5v5"/>
+    <text x="6" y="46">L(w)</text>
+  </svg>`;
 }
