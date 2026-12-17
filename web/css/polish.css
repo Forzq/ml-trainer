@@ -15,6 +15,11 @@
 .metric small { font-size: 12px; line-height: 1.5; }
 .breadcrumb, .date-note, .nav-link, .button, .text-button { font-size: 12px; }
 .topbar .breadcrumb > .breadcrumb-path { padding: 0; color: inherit; }
+.breadcrumb-home:is(:hover, :focus-visible) {
+  color: var(--ink);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .page-title p { font-size: 13px; }
 .page-title:has(+ #search-form) { flex-wrap: wrap; gap: 12px 16px; }
 .page-title:has(+ #search-form) > div { flex: 1 1 14rem; min-width: 0; }
