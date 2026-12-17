@@ -6,7 +6,7 @@ from app.beta.access import BetaAccess
 from app.progress.catalog import ProgressCatalog
 from app.questions.catalog import load_cards
 from app.server import create_app
-from test_beta import HEADERS, ORIGIN, settings_at
+from test_beta import HEADERS, ORIGIN, registration, settings_at
 
 
 def test_learning_map_covers_current_bank():
@@ -28,8 +28,8 @@ def test_progress_uses_best_ai_grade_and_keeps_accounts_separate(tmp_path, monke
 
     with TestClient(app, base_url=ORIGIN) as first, closing(TestClient(app, base_url=ORIGIN)) as second:
         assert first.get("/api/progress").status_code == 401
-        for client, code in ((first, first_code), (second, second_code)):
-            assert client.post("/api/beta/redeem", headers=HEADERS, json={"code": code}).status_code == 200
+        for client, code, login in ((first, first_code, "first"), (second, second_code, "second")):
+            assert client.post("/api/beta/register", headers=HEADERS, json=registration(code, login)).status_code == 200
         with app.state.store.connect() as db:
             for index in range(33):
                 identifier = f"attempt-{index}"

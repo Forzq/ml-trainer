@@ -1,22 +1,26 @@
 "use strict";
 
 let sessionSkill = null;
+let sessionQuestion = null;
 
-function showStart(topic = "all", skill = null) {
+function showStart(topic = "all", skill = null, question = null) {
   if (live.running) live.pause("Выбор новой тренировки открыт. Текущий вопрос сохранён.");
   sessionSkill = skill;
+  sessionQuestion = question;
   const topicField = $("#session-topic");
   topicField.innerHTML = `<option value="all">Все темы · ${state.config.cards} вопросов</option>` + state.config.topics.map((item) => `<option value="${item.id}" ${item.count ? "" : "disabled"}>${escapeHTML(item.name)} · ${item.count ? item.count + " вопросов" : "скоро"}</option>`).join("");
   topicField.value = topic;
-  topicField.disabled = Boolean(skill);
+  topicField.disabled = Boolean(skill || question);
   const skillLabel = $("#session-skill");
-  skillLabel.textContent = skill?.name ?? "";
-  skillLabel.hidden = !skill;
+  skillLabel.textContent = question?.title ?? skill?.name ?? "";
+  skillLabel.hidden = !(skill || question);
   const levelField = $("#session-level");
+  levelField.disabled = Boolean(question);
   for (const option of levelField.options) {
     option.disabled = Boolean(skill && option.value !== "all" && !skill.levels[option.value]);
   }
-  if (levelField.selectedOptions[0]?.disabled) levelField.value = "all";
+  if (question) levelField.value = question.level;
+  else if (levelField.selectedOptions[0]?.disabled) levelField.value = "all";
   const candidateLevel = storage.get("ml-candidate-level");
   $("#candidate-level").value = ["Junior", "Middle", "Senior"].includes(candidateLevel) ? candidateLevel : "Middle";
   $("#prioritize-interviews").checked = storage.get("ml-interview-priority") !== "off";
@@ -27,7 +31,7 @@ function showStart(topic = "all", skill = null) {
 function updateSessionCounts() {
   const topicId = $("#session-topic").value;
   const level = $("#session-level").value;
-  const available = sessionSkill ? (level === "all" ? sessionSkill.total : sessionSkill.levels[level]) : state.config.topics.reduce((count, topic) => {
+  const available = sessionQuestion ? 1 : sessionSkill ? (level === "all" ? sessionSkill.total : sessionSkill.levels[level]) : state.config.topics.reduce((count, topic) => {
     if (topicId !== "all" && topicId !== topic.id) return count;
     return count + (level === "all" ? topic.count : topic.levels[level]);
   }, 0);
@@ -69,13 +73,13 @@ async function startSession(event) {
     const candidateLevel = $("#candidate-level").value;
     const prioritizeInterviews = $("#prioritize-interviews").checked;
     applySession(await api("/sessions", { method: "POST", body: {
-      topic: $("#session-topic").value, level: $("#session-level").value, candidate_level: candidateLevel,
+      direction, topic: $("#session-topic").value, level: $("#session-level").value, candidate_level: candidateLevel,
       skill: sessionSkill?.id,
+      question_id: sessionQuestion?.id,
       count: Number($("#session-count").value) || 1, prioritize_interviews: prioritizeInterviews,
     } }));
     storage.set("ml-candidate-level", candidateLevel);
     storage.set("ml-interview-priority", prioritizeInterviews ? "on" : "off");
-    storage.set("ml-session", state.session.id);
     state.awaitingNext = false;
     $("#start-dialog").close();
     if (location.hash === "#training") {
@@ -87,7 +91,9 @@ async function startSession(event) {
 }
 
 function applySession(session) {
+  if ((session.direction || "ml") !== direction) throw new Error("Эта тренировка относится к другому направлению.");
   state.session = session;
+  storage.set(activeSessionKey, session.id);
   state.awaitingNext = Boolean(session.reviewing);
 }
 
@@ -109,7 +115,10 @@ function renderTraining() {
   const topic = question?.topic || topicName(session.topic);
   const current = session.current_index + 1;
   const lastQuestion = current >= session.total;
-  const nextPanel = reviewing ? `<div class="next-panel"><p>Можно уточнить ответ или перейти дальше</p><button class="button primary" data-action="next" id="next-question">${lastQuestion ? "Итоги тренировки" : "Следующий вопрос"} ${icon("arrow")}</button></div>` : "";
+  const nextPanel = reviewing ? `<div class="next-panel">
+    <button class="button" type="button" data-action="review-study">Разобрать тему</button>
+    <button class="button primary" type="button" data-action="next" id="next-question">${lastQuestion ? "Итоги тренировки" : "Следующий вопрос"} ${icon("arrow")}</button>
+  </div>` : "";
   const composer = `<form class="composer ${reviewing ? "discussion-composer" : ""}" id="answer-form"><label class="sr-only" for="answer-input">${reviewing ? "Сообщение тренеру" : "Твой ответ"}</label><textarea id="answer-input" maxlength="12000" placeholder="${reviewing ? "Задай вопрос или уточни свой ответ…" : "Напиши ответ…"}" aria-describedby="answer-shortcuts">${escapeHTML(storage.get(draftKey()) || "")}</textarea><div class="composer-actions"><div class="composer-left"><button class="mic-button" type="button" data-action="record" id="record-button">${icon("mic")} Ответить голосом</button><button type="button" class="icon-button ${state.sound ? "" : "off"}" data-action="toggle-sound" aria-label="Переключить озвучку" aria-pressed="${state.sound}">${icon("sound")}</button></div><button class="button primary" type="submit" id="submit-answer">${reviewing ? "Отправить" : "Проверить ответ"} ${icon("arrow")}</button></div><div class="composer-actions">${reviewing ? '<span class="composer-footnote">Обсуждаем текущий вопрос</span>' : '<button class="text-button" type="button" data-action="skip">Пока не знаю — показать объяснение</button>'}<span class="composer-footnote" id="answer-shortcuts"><span><kbd>Enter</kbd> или <kbd>Ctrl</kbd> + <kbd>Enter</kbd> отправить</span> <span><kbd>Shift</kbd> + <kbd>Enter</kbd> новая строка</span></span></div>${!state.config.ai ? '<p class="composer-footnote">Демо-проверка по ключевым словам · оценка понимания недоступна</p>' : ""}</form>`;
   setPage(`
     <div class="page-title"><div><h1>Тренировка</h1><p>${escapeHTML(topic)} · ${escapeHTML(question.level)} ${interviewFrequencyHTML(question.interview_frequency)}</p></div><button class="button small" data-action="finish">Завершить</button></div>
@@ -145,11 +154,28 @@ async function submitAnswer(event, skip = false, { silent = false } = {}) {
   if ($("#next-question")) $("#next-question").disabled = true;
   $("#activity-label").textContent = reviewing ? "Отвечаю…" : "Разбираю ответ…";
   cancelSpeech();
+  const chat = $("#chat-messages");
+  let preview;
+  const showText = silent || skip || !state.config.ai ? undefined : (text) => {
+    if (!chat.isConnected || !text) return;
+    const atBottom = chat.scrollHeight - chat.scrollTop - chat.clientHeight < 48;
+    if (!preview) {
+      chat.insertAdjacentHTML("beforeend", messageHTML("assistant", ""));
+      preview = chat.lastElementChild;
+      preview.classList.add("message-streaming");
+      preview.setAttribute("aria-hidden", "true");
+      $("#activity-label").textContent = "Печатает…";
+    }
+    preview.querySelector(".message-text").textContent = text;
+    if (atBottom) chat.scrollTo({ top: chat.scrollHeight, behavior: "instant" });
+  };
   try {
     const question_id = state.session.question.id;
     const voice = trainerVoice();
     const body = reviewing ? { question_id, message: answer, voice } : { question_id, answer, skip, voice };
-    const result = await api(`/sessions/${state.session.id}/${reviewing ? "discuss" : "answer"}`, { method: "POST", body });
+    const result = await api(`/sessions/${state.session.id}/${reviewing ? "discuss" : "answer"}`, {
+      method: "POST", body, onText: showText,
+    });
     applySession(result.session);
     storage.remove(key);
     if (state.page === "training") {
@@ -172,7 +198,7 @@ async function submitAnswer(event, skip = false, { silent = false } = {}) {
     if ($("#next-question")) $("#next-question").disabled = false;
     if ($("#activity-label")) $("#activity-label").textContent = "Можно попробовать ещё раз";
     if (silent) throw error;
-  } finally { state.busy = false; updateLiveUI(); }
+  } finally { preview?.remove(); state.busy = false; updateLiveUI(); }
 }
 
 async function nextQuestion({ silent = false } = {}) {

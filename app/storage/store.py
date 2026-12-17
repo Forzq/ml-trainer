@@ -4,7 +4,7 @@ import json
 
 from app.core.config import Settings
 from app.progress.catalog import ProgressCatalog
-from app.questions.catalog import load_cards
+from app.questions.catalog import load_all_cards as load_cards
 from app.search.embeddings import Embeddings
 from app.search.index import QuestionIndex
 from app.storage.history import HistoryRepository
@@ -13,6 +13,8 @@ from app.storage.history import HistoryRepository
 class Store:
     def __init__(self, settings: Settings):
         self.cards = load_cards()
+        if len({card["id"] for card in self.cards}) != len(self.cards):
+            raise ValueError("Question IDs must be unique across directions")
         self.progress_catalog = ProgressCatalog(self.cards)
         catalog_bytes = json.dumps(self.cards, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
         self.catalog_version = hashlib.sha256(catalog_bytes).hexdigest()
@@ -37,17 +39,17 @@ class Store:
     def seed(self):
         return self.index.seed()
 
-    def search(self, query="", topic="all", level="all"):
-        return self.index.search(query, topic, level)
+    def search(self, query="", topic="all", level="all", *, direction="ml"):
+        return self.index.search(query, topic, level, direction=direction)
 
-    def stats(self, owner=""):
-        return self.history_repository.stats(owner)
+    def stats(self, owner="", direction="ml"):
+        return self.history_repository.stats(owner, direction)
 
-    def history(self, page=1, page_size=30, *, owner=""):
-        return self.history_repository.history(page, page_size, owner=owner)
+    def history(self, page=1, page_size=30, *, owner="", direction="ml"):
+        return self.history_repository.history(page, page_size, owner=owner, direction=direction)
 
-    def question_grades(self, owner=""):
-        return self.history_repository.question_grades(owner)
+    def question_grades(self, owner="", direction="ml"):
+        return self.history_repository.question_grades(owner, direction)
 
     def close(self):
         self.index.close()

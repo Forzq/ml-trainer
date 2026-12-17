@@ -5,7 +5,7 @@ function topicRow(topic) {
     `<span class="topic-level"><span class="sr-only">${level} </span>${topic.levels[level] ?? 0}</span>`
   ).join("");
   return `<button class="topic-card" data-action="topic" data-topic="${escapeHTML(topic.id)}" ${topic.count ? "" : "disabled"}>
-    <span class="topic-title">${icon("topic-" + topic.id)}${escapeHTML(topic.name)}</span>
+    <span class="topic-title">${isDevOps ? icon("map") : icon("topic-" + topic.id)}${escapeHTML(topic.name)}</span>
     <span class="topic-description">${escapeHTML(topic.description)}</span>
     ${levels}
     <span class="topic-total">${topic.count ? `<span class="sr-only">Всего вопросов </span>${topic.count}` : "Скоро"}</span>
@@ -22,7 +22,7 @@ async function renderHome() {
     ${resume ? `<div class="resume-banner"><span>Тренировка в процессе · ${escapeHTML(topicName(state.session.topic))}</span><button class="text-button" data-action="resume">Продолжить ${icon("arrow")}</button></div>` : ""}
     <section class="hero">
       <div class="hero-copy">
-        <h1>Практика ML-интервью</h1>
+        <h1>Практика ${isDevOps ? "DevOps" : "ML"}-интервью</h1>
         <p>Отвечай голосом или текстом. После каждого вопроса можно обсудить разбор с тренером.</p>
         <button class="button primary" data-action="start">Начать тренировку ${icon("arrow")}</button>
       </div>

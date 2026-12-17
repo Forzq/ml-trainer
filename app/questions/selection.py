@@ -2,10 +2,11 @@
 from collections import deque
 
 from app.questions.catalog import TOPICS, has_interview_recording
+from app.questions.directions import DEVOPS_TOPICS
 
 
 def select_questions(cards: list[dict], counts: dict[int, int], limit: int, *, prioritize_interviews: bool = False) -> list[dict]:
-    queues = {topic["id"]: deque() for topic in TOPICS}
+    queues = {topic["id"]: deque() for topic in (*TOPICS, *DEVOPS_TOPICS)}
 
     def order(card):
         practiced = counts.get(card["id"], 0)

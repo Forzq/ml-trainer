@@ -16,6 +16,8 @@ function renderSettings() {
   const config = state.config;
   const fish = config.tts?.provider === "fish";
   const speechReady = fish ? config.tts.ready : "speechSynthesis" in window;
+  settingsPage.querySelector("#direction-choice").value = direction;
+  settingsPage.querySelector("#ml-theme-settings").hidden = isDevOps;
   settingsPage.querySelector("#connection-settings").innerHTML = settingsHTML(config, { fish, speechReady });
   settingsPage.querySelector("#settings-resume").hidden = !state.session || state.session.completed;
   setPage(settingsPage, "Настройки");

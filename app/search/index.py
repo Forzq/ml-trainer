@@ -2,7 +2,7 @@
 import hashlib
 import threading
 from qdrant_client import QdrantClient, models
-from app.questions.catalog import SOURCE_TAGS
+from app.questions.catalog import SOURCE_TAGS, topics_for
 
 
 class QuestionIndex:
@@ -55,8 +55,10 @@ class QuestionIndex:
             if removed:
                 self.vectors.delete(self.collection, points_selector=models.PointIdsList(points=removed))
 
-    def search(self, query: str = "", topic: str = "all", level: str = "all") -> list[dict]:
-        conditions = []
+    def search(self, query: str = "", topic: str = "all", level: str = "all", *, direction="ml") -> list[dict]:
+        conditions = [models.FieldCondition(
+            key="topic_id", match=models.MatchAny(any=[entry["id"] for entry in topics_for(direction)]),
+        )]
         if topic != "all":
             conditions.append(models.FieldCondition(key="topic_id", match=models.MatchValue(value=topic)))
         if level != "all":

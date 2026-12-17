@@ -66,8 +66,8 @@ function progressGraph(data, topic, selected) {
   return `<div class="progress-graph" style="--progress-rows:${rows}">
     <svg class="progress-edges" viewBox="0 0 1000 1000" preserveAspectRatio="none" aria-hidden="true">${edges}</svg>
     <div class="progress-root">
-      <span aria-hidden="true">${topic ? icon("topic-" + topic.id) : icon("map")}</span>
-      <strong>${escapeHTML(topic?.name ?? "ML")}</strong>
+      <span aria-hidden="true">${topic && !isDevOps ? icon("topic-" + topic.id) : icon("map")}</span>
+      <strong>${escapeHTML(topic?.name ?? (isDevOps ? "DevOps" : "ML"))}</strong>
       <small>${topic ? `${topic.coverage}% охвата` : `${data.totals.total} вопросов`}</small>
     </div>
     ${positions.map(({ node, x, y }) => `<a class="progress-node" href="${progressLink(topic ?? node, topic ? node : null)}" ${node === selected ? 'aria-current="location"' : ""}

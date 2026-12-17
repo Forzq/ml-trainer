@@ -3,7 +3,7 @@ import json
 
 from app.training.errors import TrainingError
 
-from app.questions.catalog import TOPICS, canonical_topic, has_interview_recording
+from app.questions.catalog import canonical_topic, has_interview_recording, topics_for
 from app.questions.rubric import prepare_card
 
 
@@ -11,6 +11,7 @@ def public_card(card):
     """Expose question context without leaking its reference or grading criteria."""
     return {**{key: card[key] for key in ("id", "topic_id", "topic", "title", "question", "level", "tags")},
             "followups": card.get("followups", []), "rubric_version": card.get("rubric_version"),
+            **({"difficulty": card["difficulty"]} if card.get("difficulty") else {}),
             "interview_frequency": card.get("interview_frequency"), "from_interview": has_interview_recording(card)}
 
 
@@ -22,7 +23,7 @@ class SessionReader:
         store = self.store
         with store.connect() as db:
             row = db.execute("""
-                SELECT id,topic,question_ids,completed_at,current_index,profile,question_snapshots
+                SELECT id,topic,question_ids,completed_at,current_index,profile,question_snapshots,direction
                 FROM sessions WHERE id=? AND owner_id=?
             """, (session_id, owner)).fetchone()
             if not row:
@@ -48,10 +49,14 @@ class SessionReader:
             snapshots = {int(key): value for key, value in saved.items()}
         else:
             snapshots = {int(key): value for key, value in json.loads(row[6]).items()}
-        profile = json.loads(row[5] or "{}") or {"candidate_level": "Middle", "specialization": next((t["name"] for t in TOPICS if t["id"] == canonical_topic(row[1])), "Общий ML / Data Science")}
+        direction = row[7]
+        profile = json.loads(row[5] or "{}") or {"candidate_level": "Middle", "specialization": next(
+            (t["name"] for t in topics_for(direction) if t["id"] == canonical_topic(row[1])),
+            "DevOps" if direction == "devops" else "Общий ML / Data Science",
+        )}
         complete = bool(row[3]) or active_id not in snapshots
         return {
-            "id": row[0], "topic": canonical_topic(row[1]), "total": len(ids), "answered": len(attempts),
+            "id": row[0], "topic": canonical_topic(row[1]), "direction": direction, "total": len(ids), "answered": len(attempts),
             "completed": complete, "current_index": index,
             "reviewing": not complete and active_id in done,
             "profile": profile,

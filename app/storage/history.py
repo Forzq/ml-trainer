@@ -45,7 +45,10 @@ class HistoryRepository:
                 db.execute("ALTER TABLE sessions ADD COLUMN question_snapshots TEXT")
             if "owner_id" not in columns:
                 db.execute("ALTER TABLE sessions ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''")
+            if "direction" not in columns:
+                db.execute("ALTER TABLE sessions ADD COLUMN direction TEXT NOT NULL DEFAULT 'ml'")
             db.execute("CREATE INDEX IF NOT EXISTS sessions_owner_date ON sessions(owner_id, created_at)")
+            db.execute("CREATE INDEX IF NOT EXISTS sessions_direction_date ON sessions(owner_id, direction, created_at)")
             # Preserve the pre-edit conditions/rubrics for historical sessions before seeding new cards.
             archive_path = ROOT / "content/question-versions-v1.json"
             legacy = dict(cards_by_id)
@@ -66,36 +69,37 @@ class HistoryRepository:
         finally:
             connection.close()
 
-    def stats(self, owner=""):
+    def stats(self, owner="", direction="ml"):
         with self.connect() as db:
             sessions, completed, answered = db.execute("""
                 SELECT COUNT(*), COUNT(completed_at),
-                    (SELECT COUNT(*) FROM attempts a JOIN sessions s ON s.id=a.session_id WHERE s.owner_id=?)
-                FROM sessions WHERE owner_id=?
-            """, (owner, owner)).fetchone()
+                    (SELECT COUNT(*) FROM attempts a JOIN sessions s ON s.id=a.session_id
+                     WHERE s.owner_id=? AND s.direction=?)
+                FROM sessions WHERE owner_id=? AND direction=?
+            """, (owner, direction, owner, direction)).fetchone()
         return {"sessions": sessions, "completed": completed, "answered": answered}
 
-    def history(self, page: int = 1, page_size: int = 30, *, owner=""):
+    def history(self, page: int = 1, page_size: int = 30, *, owner="", direction="ml"):
         with self.connect() as db:
             db.row_factory = sqlite3.Row
-            total = db.execute("SELECT COUNT(*) FROM sessions WHERE owner_id=?", (owner,)).fetchone()[0]
+            total = db.execute("SELECT COUNT(*) FROM sessions WHERE owner_id=? AND direction=?", (owner, direction)).fetchone()[0]
             total_pages = max(1, (total + page_size - 1) // page_size)
             page = min(page, total_pages)
             sessions = [dict(row, topic=canonical_topic(row["topic"])) for row in db.execute("""
                 SELECT s.id, s.topic, s.created_at, s.completed_at,
                     COUNT(a.id) AS answered, ROUND(AVG(a.score)) AS score
                 FROM sessions s LEFT JOIN attempts a ON a.session_id=s.id
-                WHERE s.owner_id=?
+                WHERE s.owner_id=? AND s.direction=?
                 GROUP BY s.id ORDER BY s.created_at DESC, s.rowid DESC LIMIT ? OFFSET ?
-            """, (owner, page_size, (page - 1) * page_size))]
+            """, (owner, direction, page_size, (page - 1) * page_size))]
         return {"sessions": sessions, "page": page, "page_size": page_size,
                 "total": total, "total_pages": total_pages}
 
-    def question_grades(self, owner=""):
+    def question_grades(self, owner="", direction="ml"):
         with self.connect() as db:
             return dict(db.execute("""
                 SELECT a.question_id, MAX(CASE WHEN a.mode = 'ai' THEN a.score END)
                 FROM sessions s JOIN attempts a ON a.session_id = s.id
-                WHERE s.owner_id = ? AND a.mode <> 'skipped'
+                WHERE s.owner_id = ? AND s.direction = ? AND a.mode <> 'skipped'
                 GROUP BY a.question_id
-            """, (owner,)))
+            """, (owner, direction)))

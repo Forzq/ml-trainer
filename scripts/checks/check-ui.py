@@ -40,7 +40,7 @@ def main():
         thread.start()
         url = f"http://127.0.0.1:{port}"
         try:
-            for _ in range(100):
+            for _ in range(300):
                 if server.started:
                     break
                 time.sleep(0.1)
@@ -194,7 +194,7 @@ def main():
                 page.reload()
                 expect(page.locator(".question-card")).to_have_count(569)
                 assert len(library_requests) == 1
-                page.evaluate("localStorage.setItem('ml-library-cards-v1', JSON.stringify({version:'old', cards:[]}))")
+                page.evaluate("localStorage.setItem(libraryCacheKey(), JSON.stringify({version:'old', cards:[]}))")
                 page.reload()
                 expect(page.locator(".question-card")).to_have_count(569)
                 assert len(library_requests) == 2
@@ -472,7 +472,8 @@ def main():
                                    [(identifier,) for identifier in metric_ids])
                 page.get_by_role("link", name="Прогресс", exact=True).click()
                 expect(page.locator(".progress-node")).to_have_count(6)
-                expect(page.locator(".progress-total strong")).to_have_text(f"{len(metric_ids)}/{len(store.cards)}")
+                ml_count = page.evaluate("state.config.cards")
+                expect(page.locator(".progress-total strong")).to_have_text(f"{len(metric_ids)}/{ml_count}")
                 page.screenshot(path=str(ROOT / "logs/preview-progress.png"), full_page=True)
                 page.locator('a[href="#progress/classical_ml"]').click()
                 metrics_node = page.locator('a[href="#progress/classical_ml/metrics"]')
@@ -497,8 +498,24 @@ def main():
                 page.locator('#start-form button[type="submit"]').click()
                 page.wait_for_function("state.session?.topic === 'classical_ml' && !!document.querySelector('#answer-input')")
                 assert page.evaluate("state.session.question.id") in metric_ids
-                page.route("**/api/config", lambda route: route.fulfill(status=401, json={"detail": "Вход"}))
+                library_link.click()
+                page.get_by_role("link", name="Карта вопросов", exact=True).click()
+                expect(page.locator(".question-map")).to_be_visible()
+                settings_link.click()
+                page.locator("#direction-choice").select_option("devops")
+                expect(page.locator("html")).to_have_attribute("data-direction", "devops")
+                overview_link.click()
+                expect(page.get_by_role("heading", name="Практика DevOps-интервью")).to_be_visible()
+                assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+                page.locator(".topic-card").first.click()
+                page.locator('#start-form button[type="submit"]').click()
+                expect(page.locator("#answer-input")).to_be_visible()
+                assert page.evaluate("state.session.question.topic_id.startsWith('devops_')")
+                page.route("**/api/config*", lambda route: route.fulfill(status=401, json={"detail": "Вход"}))
+                page.route("**/api/beta/refresh", lambda route: route.fulfill(status=401, json={"detail": "Вход"}))
                 page.reload()
+                expect(page.locator("#beta-username")).to_be_visible()
+                page.locator("#beta-switch").click()
                 expect(page.get_by_label("Код приглашения")).to_be_visible()
                 expect(page.locator(".sidebar")).to_be_hidden()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")

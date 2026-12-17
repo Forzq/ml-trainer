@@ -13,7 +13,8 @@ RUN python -m pip install --no-cache-dir -r requirements.txt numpy==2.3.5 \
 
 COPY app/ app/
 COPY web/ web/
-COPY content/questions.json content/question-versions-v1.json content/
+COPY content/questions.json content/question-versions-v1.json content/question-study.json content/
+COPY content/devops/ content/devops/
 COPY Dockerfile ./
 
 ARG MOCKROOM_SOURCE_COMMIT=

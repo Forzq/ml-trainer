@@ -6,6 +6,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.questions.catalog import GITHUB_QUESTION_TAG, MOCK_INTERVIEW_TAG, TOPICS, load_cards
+from app.questions.study import StudyArticle, study_guides
 from app.search.embeddings import Embeddings
 from app.server import create_app
 from app.storage.store import Store
@@ -26,6 +27,28 @@ def test_bank_preserves_the_original_ids_and_topic_distribution():
                                                     "Дисбаланс классов", "Линейная регрессия", "Регуляризация"]
     assert len({card["question"].casefold() for card in cards}) == len(cards)
     assert {card["interview_frequency"] for card in cards} == {1, 2, 3}
+
+
+def test_study_guides_cover_the_entire_bank():
+    cards = {card["id"]: card for card in load_cards()}
+    guides = study_guides()
+    assert guides.keys() == cards.keys()
+    for identifier, guide in guides.items():
+        assert isinstance(guide, StudyArticle), identifier
+        assert len(guide.sections) >= 3, identifier
+        assert guide.lead != cards[identifier]["reference"], identifier
+
+
+def test_bias_variance_has_a_dedicated_article():
+    article = study_guides()[12]
+    assert isinstance(article, StudyArticle)
+    assert article.lead.startswith("Смещение (bias)")
+    assert article.lead.split("\n\n")[1].startswith("Разброс (variance)")
+    assert any(section.formula for section in article.sections)
+    tables = [section.table for section in article.sections if section.table]
+    assert any(table.headers[0] == "Модель" and len(table.rows) == 3 for table in tables)
+    assert any(table.headers == ["Симптом", "Вероятный диагноз", "Решение"] and len(table.rows) == 3 for table in tables)
+    assert article is not study_guides()[11]
 
 
 @pytest.mark.parametrize("failure", ["duplicate_id", "duplicate_question", "bad_level", "bad_topic", "bad_frequency", "missing_reference"])

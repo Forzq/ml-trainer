@@ -63,10 +63,22 @@ function syncTheme() {
 }
 
 settingsPage.querySelector("#theme-choice").addEventListener("change", (event) => window.MLTheme.set(event.target.value));
+settingsPage.querySelector("#direction-choice").addEventListener("change", (event) => {
+  const selected = event.target.value;
+  if (state.busy) {
+    event.target.value = direction;
+    toast("Дождись завершения запроса.");
+    return;
+  }
+  storage.set("mockroom-direction", selected);
+  window.location.reload();
+});
 window.addEventListener("ml-theme-change", syncTheme);
 window.addEventListener("pywebviewready", syncTheme);
 window.addEventListener("storage", (event) => { if (event.key === "ml-theme") { window.MLTheme.set(event.newValue); } });
 syncTheme();
+
+let readingTrainingStudy = false;
 
 async function route() {
   if (!state.config) return;
@@ -74,24 +86,31 @@ async function route() {
   const [page, ...path] = location.hash.slice(1).split("/");
   const nextPage = ["home", "library", "progress", "history", "training", "settings"].includes(page) ? page : "home";
   const previousPage = state.page;
+  const opensTrainingStudy = nextPage === "library" && path[0] === "question" && path[2] === "training"
+    && state.session?.reviewing && path[1] === String(state.session.question.id);
+  const returnsFromStudy = readingTrainingStudy && nextPage === "training";
   if (live.enabled) {
     if (nextPage === "settings") {
       if (live.running) live.pause("Настройки открыты. Вернись к тренировке и нажми «Продолжить».");
-    } else if (!(state.page === "settings" && nextPage === "training" && live.paused)) {
+    } else if (opensTrainingStudy) {
+      if (live.running) live.pause("Конспект открыт. Вернись к тренировке и нажми «Продолжить».");
+    } else if (!((returnsFromStudy || (previousPage === "settings" && nextPage === "training")) && live.paused)) {
       live.stop();
     }
   }
+  readingTrainingStudy = opensTrainingStudy;
   cancelSpeech();
   discardRecording();
   state.page = nextPage;
   try {
     if (state.page === "home") await renderHome();
-    else if (state.page === "library") await renderLibrary();
+    else if (state.page === "library") await renderLibrary(path);
     else if (state.page === "progress") await renderProgress(path, previousPage !== "progress");
     else if (state.page === "history") await renderHistory();
     else if (state.page === "settings") renderSettings();
     else {
       renderTraining();
+      if (returnsFromStudy) $('[data-action="review-study"]')?.focus();
       if (state.liveNext && state.session?.question) { state.liveNext = false; await live.start({ prepared: true }); }
       else if (state.speakNext && state.session?.question) { state.speakNext = false; speak(state.session.question.question); }
     }
@@ -121,13 +140,19 @@ document.addEventListener("click", async (event) => {
     else if (action === "topic") showStart(target.dataset.topic);
     else if (["home", "library", "history"].includes(action)) location.hash = action;
     else if (action === "settings") openSettings("connections");
+    else if (action === "account-settings") openSettings("account");
     else if (action === "avatar-settings") openSettings("avatar");
     else if (action === "preview-voice") {
       const intro = trainerVoice() === "male" ? "Я подготовил вопрос" : "Я подготовила вопрос";
-      await speak(`Привет! ${intro} о переобучении. Почему модель может хорошо работать на обучающих данных и ошибаться на новых?`, { force: true });
+      const sample = isDevOps ? "о работе DNS. Что происходит после ввода адреса в браузере?" :
+        "о переобучении. Почему модель может хорошо работать на обучающих данных и ошибаться на новых?";
+      await speak(`Привет! ${intro} ${sample}`, { force: true });
     }
     else if (action === "stop-preview") cancelSpeech();
     else if (action === "resume") location.hash = "training";
+    else if (action === "review-study" && state.session?.reviewing) {
+      location.hash = `library/question/${state.session.question.id}/training`;
+    }
     else if (action === "next") await nextQuestion();
     else if (action === "finish") await finishSession();
     else if (action === "skip") { discardRecording(); await submitAnswer(null, true); }
@@ -136,7 +161,7 @@ document.addEventListener("click", async (event) => {
     else if (action === "toggle-sound") { setAutoSpeech(!state.sound); toast(state.sound ? "Автоозвучка включена." : "Автоозвучка выключена. Сообщения можно послушать кнопкой динамика."); }
     else if (action === "filter") { state.libraryTopic = target.dataset.topic; await renderLibrary(); }
     else if (action === "history-page") { target.disabled = true; try { await renderHistory(Number(target.dataset.page)); } finally { target.disabled = false; } }
-    else if (action === "open-session") { applySession(await api(`/sessions/${target.dataset.id}`)); storage.set("ml-session", state.session.id); location.hash = "training"; }
+    else if (action === "open-session") { applySession(await api(`/sessions/${target.dataset.id}`)); location.hash = "training"; }
     else if (action === "reload") await route();
     else if (action === "logout") {
       await api("/beta/logout", { method: "POST" });
@@ -154,7 +179,8 @@ document.addEventListener("input", (event) => {
 document.addEventListener("change", (event) => {
   if (event.target.id === "session-mode") $("#live-options").hidden = event.target.value !== "live";
   if (event.target.id === "session-topic" || event.target.id === "session-level") updateSessionCounts();
-  if (event.target.id === "library-level") { state.libraryLevel = event.target.value; searchCards().catch((error) => toast(error.message)); }
+  const libraryFilter = { "library-level": "libraryLevel", "library-difficulty": "libraryDifficulty", "library-frequency": "libraryFrequency" }[event.target.id];
+  if (libraryFilter) { state[libraryFilter] = event.target.value; searchCards().catch((error) => toast(error.message)); }
 });
 window.addEventListener("hashchange", route);
 window.addEventListener("pagehide", () => { live.stop(); discardRecording(); cancelSpeech(); trainerAvatar.context?.close().catch(() => {}); });
@@ -166,11 +192,18 @@ document.querySelectorAll("dialog").forEach((dialog) => dialog.addEventListener(
 async function boot() {
   try {
     const config = await api("/config");
-    if (config.beta && !config.display_name) {
-      showBetaName();
+    if (config.beta && !config.participant_login) {
+      showBetaCredentials();
       return;
     }
     state.config = config;
+    $("#direction-label").hidden = !isDevOps;
+    if (isDevOps) {
+      document.title = "Mockroom — практика DevOps";
+      $("#session-level-label").textContent = "Грейд вопросов";
+      $("#session-level-hint").textContent = "Уровень собеседования задаёт глубину разбора. Можно тренироваться по одному или всем грейдам вопросов.";
+      $("#interview-priority-label").textContent = "Приоритет вопросам из опубликованных отчётов о собеседованиях";
+    }
     syncBetaControls(state.config);
     syncVoiceControls();
     await trainerAvatar.load().catch(() => toast("Не удалось загрузить картинки аватара. Тренировка доступна."));
@@ -178,8 +211,11 @@ async function boot() {
     $("#mode-badge").hidden = false;
     $("#mode-badge").title = state.config.ai ? "Разбор ответа по критериям вопроса" : "Проверка по ключевым словам без оценки понимания";
     $("#nav-count").textContent = state.config.cards;
-    const sessionId = storage.get("ml-session");
-    if (sessionId) { try { applySession(await api(`/sessions/${sessionId}`)); } catch { storage.remove("ml-session"); } }
+    const sessionId = storage.get(activeSessionKey);
+    if (sessionId) {
+      try { applySession(await api(`/sessions/${sessionId}`)); }
+      catch { storage.remove(activeSessionKey); }
+    }
     await route();
   } catch (error) {
     if (error.status !== 401) {

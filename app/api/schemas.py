@@ -2,10 +2,13 @@
 from typing import Literal
 from pydantic import BaseModel, Field
 from app.core.config import TrainerVoice
+from app.questions.directions import Direction
 
 
 class NewSession(BaseModel):
+    direction: Direction = "ml"
     topic: str = "all"
+    question_id: int | None = Field(default=None, gt=0)
     skill: str | None = Field(default=None, pattern=r"^[a-z0-9-]+$", max_length=64)
     level: Literal["all", "Junior", "Middle", "Senior"] = "all"
     candidate_level: Literal["Junior", "Middle", "Senior"] = "Middle"

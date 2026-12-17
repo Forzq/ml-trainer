@@ -1,0 +1,20 @@
+[data-math] .katex-display {
+  max-inline-size: 100%;
+  margin: 0.4em 0;
+  padding: 0.45em 0.65em;
+  overflow: auto hidden;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+[data-math] .katex-display > .katex {
+  min-inline-size: max-content;
+}
+
+.question-study-formula .katex-display {
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}

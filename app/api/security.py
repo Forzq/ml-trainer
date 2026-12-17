@@ -7,11 +7,10 @@ from starlette.concurrency import run_in_threadpool
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.admission import BetaProviderAdmission
-from app.api.routes.beta_admin import ADMIN_LOGIN
+from app.api.routes.beta import PUBLIC_POSTS
+from app.api.routes.beta_admin import ADMIN_PUBLIC_POSTS
 from app.beta.access import COOKIE
 from app.beta.admin_access import ADMIN_COOKIE
-
-REDEEM = "/api/beta/redeem"
 
 
 def install_security(app, access=None, administrator=None):
@@ -38,16 +37,16 @@ def install_security(app, access=None, administrator=None):
                     ):
                         return JSONResponse({"detail": "Недопустимый источник запроса."}, status_code=403)
                     if path == "/api/admin" or path.startswith("/api/admin/"):
-                        if path != ADMIN_LOGIN or request.method != "POST":
+                        if path not in ADMIN_PUBLIC_POSTS or request.method != "POST":
                             allowed = await run_in_threadpool(
                                 administrator.authenticate, request.cookies.get(ADMIN_COOKIE),
                             )
                             if not allowed:
                                 return JSONResponse({"detail": "Войди как администратор."}, status_code=401)
-                    elif path != REDEEM or request.method != "POST":
+                    elif path not in PUBLIC_POSTS or request.method != "POST":
                         owner = await run_in_threadpool(access.authenticate, request.cookies.get(COOKIE))
                         if owner is None:
-                            return JSONResponse({"detail": "Войди по приглашению."}, status_code=401)
+                            return JSONResponse({"detail": "Войди в Mockroom."}, status_code=401)
                         request.state.owner = owner
         elif request.method not in ("GET", "HEAD", "OPTIONS"):
             origin = request.headers.get("origin")

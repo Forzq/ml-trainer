@@ -8,6 +8,10 @@ const storage = {
   set(key, value) { try { localStorage.setItem(key, value); } catch {} },
   remove(key) { try { localStorage.removeItem(key); } catch {} },
 };
+const direction = document.documentElement.dataset.direction || "ml";
+const isDevOps = direction === "devops";
+const activeSessionKey = isDevOps ? "mockroom-devops-session" : "ml-session";
+const difficultyLabels = { basic: "Базовая", intermediate: "Средняя", advanced: "Высокая" };
 function savedVolume() {
   const stored = storage.get("ml-voice-volume");
   const value = stored === null ? 75 : Number(stored);

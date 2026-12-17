@@ -34,6 +34,7 @@ class Settings:
     llm_model: str = os.getenv("LLM_MODEL", "")
     llm_transcription_model: str = os.getenv("LLM_TRANSCRIPTION_MODEL", "")
     openrouter_proxy_url: str = os.getenv("OPENROUTER_PROXY_URL", "").strip()
+    openrouter_provider_sort: str = os.getenv("OPENROUTER_PROVIDER_SORT", "").strip().lower()
     transcription_cleanup_mode: str = os.getenv("TRANSCRIPTION_CLEANUP_MODE", "model").strip().lower()
     beta_origin: str = os.getenv("MOCKROOM_BETA_ORIGIN", "").strip().rstrip("/")
     beta_identity_daily_limit: int = int(os.getenv("MOCKROOM_BETA_USER_LIMIT", "30"))

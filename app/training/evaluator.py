@@ -5,8 +5,17 @@ from app.core.config import Settings, TrainerVoice
 from app.training.errors import TrainingError
 from app.training.prompts import CONTENT_RULES, SYSTEM_PROMPT, voice_instruction
 from app.training.scope import SCOPE_REFUSAL
+from app.questions.directions import direction_for_topic
 from app.integrations.openrouter import chat_completion
 from app.questions.rubric import CREDIT_RULES, Evaluation, prepare_card, score_evaluation
+
+
+def trainer_prompt(card, prompt):
+    if direction_for_topic(card.get("topic_id", "")) == "devops":
+        return (prompt.replace("ментор по машинному обучению", "ментор по DevOps")
+                .replace("ML-тренер", "DevOps-тренер")
+                .replace("ML-терминов", "DevOps-терминов"))
+    return prompt
 
 
 def _trainer_response(content):
@@ -18,29 +27,37 @@ def _trainer_response(content):
     return result
 
 
-def evaluate(card: dict, answer: str, settings: Settings, profile: dict | None = None,
-             *, voice: TrainerVoice = "female") -> dict:
+def evaluation_request(card, answer, settings, profile, voice):
     card = prepare_card(card)
     profile = profile or {"candidate_level": "Middle", "specialization": card.get("topic", "Общий ML / Data Science")}
-    if settings.ai_enabled:
-        messages = [
-            {"role": "system", "content": SYSTEM_PROMPT.format(
-                mentor_voice=voice_instruction(voice), content_rules=CONTENT_RULES,
-            )},
-            {"role": "user", "content": json.dumps({
-                "profile": profile, "candidate_level": profile["candidate_level"],
-                "specialization": profile["specialization"], "question_level": card["level"],
-                "question": card["question"], "reference": card["reference"],
-                "criteria": [{k: c[k] for k in ("id", "label", "max_points")} for c in card["criteria"]],
-                "followups": card["followups"], "credit_rules": CREDIT_RULES, "student_answer": answer,
-            }, ensure_ascii=False)},
-        ]
-        return chat_completion(
-            settings, messages, operation="evaluate", json_mode=True,
-            parse=lambda content: score_evaluation(
-                card, Evaluation.model_validate(_trainer_response(content)), settings.trainer_model_name, profile),
+    messages = [
+        {"role": "system", "content": trainer_prompt(card, SYSTEM_PROMPT).format(
+            mentor_voice=voice_instruction(voice), content_rules=CONTENT_RULES,
+        )},
+        {"role": "user", "content": json.dumps({
+            "profile": profile, "candidate_level": profile["candidate_level"],
+            "specialization": profile["specialization"], "question_level": card["level"],
+            "question": card["question"], "reference": card["reference"],
+            "criteria": [{k: c[k] for k in ("id", "label", "max_points")} for c in card["criteria"]],
+            "followups": card["followups"], "credit_rules": CREDIT_RULES, "student_answer": answer,
+        }, ensure_ascii=False)},
+    ]
+
+    def parse(content):
+        return score_evaluation(
+            card, Evaluation.model_validate(_trainer_response(content)), settings.trainer_model_name, profile,
         )
+
+    return messages, parse
+
+
+def evaluate(card: dict, answer: str, settings: Settings, profile: dict | None = None,
+             *, voice: TrainerVoice = "female") -> dict:
+    if settings.ai_enabled:
+        messages, parse = evaluation_request(card, answer, settings, profile, voice)
+        return chat_completion(settings, messages, operation="evaluate", parse=parse, json_mode=True)
     # Explicitly a demo: keyword matching is not a knowledge assessment.
+    card = prepare_card(card)
     words = re.sub(r"[^\w\s]", " ", answer.lower().replace("ё", "е"))
     covered, missing = [], []
     for criterion in card["criteria"]:
@@ -56,11 +73,7 @@ def evaluate(card: dict, answer: str, settings: Settings, profile: dict | None =
             "feedback": feedback, "covered": covered, "missing": missing, "mode": "demo"}
 
 
-def discuss(card: dict, attempt: dict, message: str, settings: Settings, profile: dict | None = None,
-            *, voice: TrainerVoice = "female") -> dict:
-    if not settings.ai_enabled:
-        return {"reply": "Демо-режим: для полноценного обсуждения и проверки твоих возражений подключи модель в настройках сервера. "
-                         "Ориентир по текущему вопросу: " + card["reference"], "mode": "demo"}
+def discussion_request(card, attempt, message, settings, profile, voice):
     context = {
         "profile": profile or attempt.get("profile") or {"candidate_level": "Middle", "specialization": card.get("topic", "ML")},
         "question_level": card["level"], "optional_followups": card.get("followups", []),
@@ -97,6 +110,7 @@ def discuss(card: dict, attempt: dict, message: str, settings: Settings, profile
         {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
         {"role": "assistant", "content": attempt["feedback"]},
     ]
+    messages[0]["content"] = trainer_prompt(card, messages[0]["content"])
     # Persist the full conversation, but bound the context sent on each API request.
     recent, size = [], 0
     for turn in reversed(attempt.get("discussion", [])):
@@ -122,7 +136,15 @@ def discuss(card: dict, attempt: dict, message: str, settings: Settings, profile
         reply = data.get("reply")
         if data.keys() != {"reply"} or not isinstance(reply, str) or not 0 < len(reply.strip()) <= 6000:
             raise ValueError("Invalid discussion reply")
-        return reply.strip()
+        return {"reply": reply.strip(), "mode": "ai_scoped" if settings.beta_origin else "ai"}
 
-    reply = chat_completion(settings, messages, operation="discuss", parse=parse_reply, json_mode=True)
-    return {"reply": reply, "mode": "ai_scoped" if settings.beta_origin else "ai"}
+    return messages, parse_reply
+
+
+def discuss(card: dict, attempt: dict, message: str, settings: Settings, profile: dict | None = None,
+            *, voice: TrainerVoice = "female") -> dict:
+    if not settings.ai_enabled:
+        return {"reply": "Демо-режим: для полноценного обсуждения и проверки твоих возражений подключи модель в настройках сервера. "
+                         "Ориентир по текущему вопросу: " + card["reference"], "mode": "demo"}
+    messages, parse = discussion_request(card, attempt, message, settings, profile, voice)
+    return chat_completion(settings, messages, operation="discuss", parse=parse, json_mode=True)

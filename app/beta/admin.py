@@ -15,19 +15,21 @@ def show_limits(access, settings):
     )
     print(f"Resets at {datetime.fromtimestamp(reset, tz=timezone.utc):%Y-%m-%d %H:%M UTC}")
     print(f"Global: {used}/{total}\nDefault per account: {default}")
-    for account, label, active, used, limit, overridden in accounts:
-        status = "active" if active else "disabled"
-        source = "custom" if overridden else "default"
-        print(f"{account}\t{used}/{limit}\t{source}\t{status}\t{label}")
+    for account in accounts:
+        status = "active" if account.active else "disabled"
+        source = "custom" if account.custom else "default"
+        limit = "unlimited" if account.unlimited else account.limit
+        outside = f"\t{account.outside_quota} outside quota" if account.outside_quota else ""
+        print(f"{account.id}\t{account.used}/{limit}\t{source}\t{status}\t{account.label}{outside}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="action", required=True)
-    issue = commands.add_parser("invite", help="Create a one-time login code")
+    issue = commands.add_parser("invite", help="Create a one-time registration or recovery code")
     identity = issue.add_mutually_exclusive_group(required=True)
     identity.add_argument("--label", help="Label for a new participant")
-    identity.add_argument("--account", help="Issue a new code for an existing account ID")
+    identity.add_argument("--account", help="Issue a password recovery code for an existing account ID")
     issue.add_argument("--hours", type=int, default=72)
     commands.add_parser("list", help="List participants")
     commands.add_parser("revoke-invite").add_argument("id")
