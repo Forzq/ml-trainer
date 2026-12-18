@@ -15,6 +15,13 @@ async function renderQuestionStudy(id, from) {
     if (!Number.isSafeInteger(identifier)) throw new Error("Вопрос не найден.");
     const card = await api(`/cards/${identifier}`);
     if (!body.isConnected) return;
+    const active = state.session;
+    if (active?.reviewing && active.question.id === identifier &&
+        canClarify(active.attempts.find((attempt) => attempt.question.id === identifier))) {
+      const session = await api(`/sessions/${active.id}/reveal`, { method: "POST", body: { question_id: identifier } });
+      if (state.session?.id === active.id) applySession(session);
+      if (!body.isConnected) return;
+    }
     const article = card.study?.sections ? card.study : null;
     const practice = fromTraining ? "" : `<button type="button" class="button primary small" id="question-study-practice">Тренировать вопрос ${icon("arrow")}</button>`;
     const prompt = `<p class="question-study-prompt" data-math>${escapeHTML(card.question)}</p>`;

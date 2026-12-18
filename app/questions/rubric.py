@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-PROMPT_VERSION = "weighted-rubric-v4"
+PROMPT_VERSION = "weighted-rubric-v5"
 CREDIT_RULES = {
     "0": "Критерий не раскрыт или объяснён неверно.",
     "1": "Есть отдельный верный элемент, но большая часть смысла не раскрыта или ошибочна.",
@@ -49,6 +49,18 @@ class Evaluation(BaseModel):
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     feedback: str = Field(min_length=1, max_length=6000)
     criterion_results: list[CriterionResult] = Field(min_length=1, max_length=6)
+    clarification_ids: list[str] = Field(default_factory=list, max_length=6)
+
+
+def rubric_totals(rows):
+    # Quarter points are exact binary fractions. Round only the final total.
+    return {
+        "score": int(sum(row["earned_points"] for row in rows) + .5),
+        "criterion_results": rows,
+        "covered": [row["label"] for row in rows if row["status"] == "correct"],
+        "partial": [row["label"] for row in rows if row["status"] == "partial"],
+        "missing": [row["label"] for row in rows if row["status"] in {"incorrect", "not_answered"}],
+    }
 
 
 def score_evaluation(card, evaluation, model, profile):
@@ -63,12 +75,8 @@ def score_evaluation(card, evaluation, model, profile):
     rows = []
     for criterion in card["criteria"]:
         item = by_id[criterion["id"]]
-        # Quarter points are exact binary fractions. Round only the final total.
         earned = criterion["max_points"] * item.credit / 4
         rows.append(dict(item.model_dump(), label=criterion["label"], max_points=criterion["max_points"], earned_points=earned))
-    return {"score": int(sum(row["earned_points"] for row in rows) + .5), "feedback": evaluation.feedback.strip(),
-            "criterion_results": rows, "covered": [r["label"] for r in rows if r["status"] == "correct"],
-            "partial": [r["label"] for r in rows if r["status"] == "partial"],
-            "missing": [r["label"] for r in rows if r["status"] in {"incorrect", "not_answered"}],
+    return {**rubric_totals(rows), "feedback": evaluation.feedback.strip(),
             "mode": "ai", "model": model, "prompt_version": PROMPT_VERSION,
             "rubric_version": card["rubric_version"], "profile": profile}

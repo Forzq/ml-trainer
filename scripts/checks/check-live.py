@@ -124,6 +124,12 @@ def checks(evaluate, audio=None, screenshot=None):
     wait(evaluate, "state.session.attempts[0].discussion.length === 1 && live.phase === 'followup'")
     utterance()
     wait(evaluate, "state.session.current_index === 1 && live.phase === 'listening'")
+    evaluate("document.querySelector('[data-action=previous-question]').click(); true")
+    wait(evaluate, "document.querySelector('#previous-question-dialog').open && live.paused && testOpenMics() === 0")
+    evaluate("document.querySelector('#previous-question-dialog button').click(); true")
+    assert evaluate("!document.querySelector('#previous-question-dialog').open && state.session.current_index === 1")
+    evaluate("document.querySelector('[data-action=live-resume]').click(); true")
+    wait(evaluate, "live.phase === 'listening' && testOpenMics() === 1")
     utterance()
     wait(evaluate, "state.session.completed && !live.enabled && Boolean(document.querySelector('.result-hero'))")
     assert evaluate("state.session.attempts.length === 2 && state.session.attempts[1].mode === 'skipped'")
@@ -204,7 +210,8 @@ def main():
     print(json.dumps({"result":"passed", "renderer":"WebView2" if args.desktop else "Edge", "checks":[
         "automatic question and microphone", "real audio energy endpointing", "automatic submission and feedback",
         "spoken discussion", "voice next and skip", "automatic finish", "no microphone during narration",
-        "pause releases microphone", "TTS failure pauses", "grading failure preserves draft"]}))
+        "pause releases microphone", "previous question pauses and resumes live training",
+        "TTS failure pauses", "grading failure preserves draft"]}))
 
 
 if __name__ == "__main__":

@@ -99,6 +99,33 @@ function applySession(session) {
 
 function draftKey() { return `ml-${state.session?.reviewing ? "discussion" : "draft"}-${state.session?.id}-${state.session?.question?.id}`; }
 
+function canClarify(attempt) {
+  return Boolean(attempt?.mode === "ai" && attempt.clarification_ids?.length && !attempt.discussion?.length);
+}
+
+function trainingConversation(question, attempt, { playback = true, pending = false } = {}) {
+  let messages = messageHTML("assistant", question.question, "", playback);
+  if (!attempt) return messages;
+  const rubric = pending
+    ? `<p class="clarification-note">Текущий балл — ${attempt.score}/100. Самостоятельное уточнение в следующем сообщении может повысить балл.</p>`
+    : rubricHTML(attempt);
+  messages += messageHTML("user", attempt.mode === "skipped" ? "Пропускаю этот вопрос." : attempt.answer);
+  messages += messageHTML("assistant", attempt.feedback, rubric, playback);
+  if (attempt.discussion?.length) messages += `<div class="conversation-divider">Обсуждение вопроса</div>` + discussionHTML(attempt, playback);
+  const before = attempt.clarification?.previous_score;
+  if (before < attempt.score) messages += `<p class="clarification-note">Балл после уточнения — ${before} → ${attempt.score}/100</p>`;
+  return messages;
+}
+
+function openPreviousQuestion() {
+  const dialog = $("#previous-question-dialog");
+  if (!dialog || dialog.open) return;
+  if (state.recorder?.state === "recording") { toast("Сначала закончи текущую запись."); return; }
+  if (live.running) live.pause("Открыт предыдущий диалог. Вернись к текущему вопросу и нажми «Продолжить».");
+  cancelSpeech();
+  dialog.showModal();
+}
+
 function renderTraining() {
   const session = state.session;
   if (!session) { showStart(); location.hash = "home"; return; }
@@ -106,25 +133,28 @@ function renderTraining() {
   const question = session.question;
   const reviewing = session.reviewing;
   const attempt = session.attempts.find((item) => item.question.id === question.id);
-  let messages = messageHTML("assistant", question.question, "", true);
-  if (attempt) {
-    messages += messageHTML("user", attempt.mode === "skipped" ? "Пропускаю этот вопрос." : attempt.answer);
-    messages += messageHTML("assistant", attempt.feedback, rubricHTML(attempt), true);
-    if (attempt.discussion?.length) messages += `<div class="conversation-divider">Обсуждение вопроса</div>` + discussionHTML(attempt);
-  }
+  const pending = canClarify(attempt);
+  const messages = trainingConversation(question, attempt, { pending });
   const topic = question?.topic || topicName(session.topic);
   const current = session.current_index + 1;
   const lastQuestion = current >= session.total;
+  const previous = session.current_index > 0 ? session.attempts.filter((item) => item.question.id !== question.id).at(-1) : null;
+  const previousDialog = previous ? `<dialog class="modal previous-question-dialog" id="previous-question-dialog" aria-labelledby="previous-question-title">
+    <div class="modal-heading"><h2 id="previous-question-title" tabindex="-1" autofocus>Вопрос ${current - 1} из ${session.total}</h2></div>
+    <div class="chat-messages" tabindex="0">${trainingConversation(previous.question, previous, { playback: false })}</div>
+    <form method="dialog"><button class="button primary">К текущему вопросу</button></form>
+  </dialog>` : "";
   const nextPanel = reviewing ? `<div class="next-panel">
-    <button class="button" type="button" data-action="review-study">Разобрать тему</button>
+    <button class="button" type="button" data-action="review-study">${pending ? "Посмотреть разбор без зачёта уточнения" : "Разобрать тему"}</button>
     <button class="button primary" type="button" data-action="next" id="next-question">${lastQuestion ? "Итоги тренировки" : "Следующий вопрос"} ${icon("arrow")}</button>
   </div>` : "";
   const composer = `<form class="composer ${reviewing ? "discussion-composer" : ""}" id="answer-form"><label class="sr-only" for="answer-input">${reviewing ? "Сообщение тренеру" : "Твой ответ"}</label><textarea id="answer-input" maxlength="12000" placeholder="${reviewing ? "Задай вопрос или уточни свой ответ…" : "Напиши ответ…"}" aria-describedby="answer-shortcuts">${escapeHTML(storage.get(draftKey()) || "")}</textarea><div class="composer-actions"><div class="composer-left"><button class="mic-button" type="button" data-action="record" id="record-button">${icon("mic")} Ответить голосом</button><button type="button" class="icon-button ${state.sound ? "" : "off"}" data-action="toggle-sound" aria-label="Переключить озвучку" aria-pressed="${state.sound}">${icon("sound")}</button></div><button class="button primary" type="submit" id="submit-answer">${reviewing ? "Отправить" : "Проверить ответ"} ${icon("arrow")}</button></div><div class="composer-actions">${reviewing ? '<span class="composer-footnote">Обсуждаем текущий вопрос</span>' : '<button class="text-button" type="button" data-action="skip">Пока не знаю — показать объяснение</button>'}<span class="composer-footnote" id="answer-shortcuts"><span><kbd>Enter</kbd> или <kbd>Ctrl</kbd> + <kbd>Enter</kbd> отправить</span> <span><kbd>Shift</kbd> + <kbd>Enter</kbd> новая строка</span></span></div>${!state.config.ai ? '<p class="composer-footnote">Демо-проверка по ключевым словам · оценка понимания недоступна</p>' : ""}</form>`;
   setPage(`
     <div class="page-title"><div><h1>Тренировка</h1><p>${escapeHTML(topic)} · ${escapeHTML(question.level)} ${interviewFrequencyHTML(question.interview_frequency)}</p></div><button class="button small" data-action="finish">Завершить</button></div>
-    <div class="training-layout"><section class="chat-panel"><div id="live-panel" class="live-panel"></div><div class="chat-header"><span>Вопрос ${current} из ${session.total}</span><span class="chat-status"><span class="status-dot"></span><span id="activity-label">${reviewing ? "Обсуждаем вопрос" : "Твой ход"}</span></span></div><div class="chat-messages" id="chat-messages" role="log" aria-live="polite">${messages}</div>
-    ${followupsHTML(question)}${nextPanel}${composer}</section>
+    <div class="training-layout"><section class="chat-panel"><div id="live-panel" class="live-panel"></div><div class="chat-header"><span>Вопрос ${current} из ${session.total}</span>${previous ? '<button class="button small" type="button" data-action="previous-question" aria-haspopup="dialog">Предыдущий вопрос</button>' : ""}<span class="chat-status"><span class="status-dot"></span><span id="activity-label">${reviewing ? "Обсуждаем вопрос" : "Твой ход"}</span></span></div><div class="chat-messages" id="chat-messages" role="log" aria-live="polite">${messages}</div>
+    ${pending ? "" : followupsHTML(question)}${nextPanel}${composer}</section>
     <aside class="training-side"><div id="trainer-avatar"></div><div class="side-card"><h3>Твоя практика</h3><div class="progress-number">${session.answered} <span>/ ${session.total}</span></div><div class="progress-track"><div style="width:${100 * session.answered / session.total}%"></div></div><small>вопросов разобрано</small><div class="session-topic">${escapeHTML(topicName(session.topic))}</div></div></aside></div>
+    ${previousDialog}
   `, "Тренировка");
   const chat = $("#chat-messages");
   chat.scrollTo({ top: chat.scrollHeight, behavior: "instant" });
@@ -142,7 +172,7 @@ function renderTraining() {
 async function submitAnswer(event, skip = false, { silent = false } = {}) {
   event?.preventDefault();
   if (live.running && !silent) return;
-  if (state.busy || state.recorder?.state === "recording") return;
+  if (state.busy || state.recorder?.state === "recording" || $("#previous-question-dialog")?.open) return;
   const answer = $("#answer-input")?.value || "";
   const reviewing = state.session.reviewing;
   if (!skip && !answer.trim()) { toast("Сначала напиши или запиши ответ."); $("#answer-input").focus(); return; }

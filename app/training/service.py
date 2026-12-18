@@ -2,10 +2,12 @@
 import json
 import uuid
 from contextlib import aclosing, contextmanager
+from functools import partial
 from threading import Lock
 
 import httpx
 from anyio.to_thread import run_sync
+from app.training.clarification import apply_clarification, pending_criteria
 from app.training.evaluator import discussion_request, evaluation_request
 from app.training.streaming import trainer_stream
 from app.training.errors import TrainingError
@@ -149,10 +151,15 @@ class TrainingService:
         self._admit_input(owner, text)
         return card, text, attempt, state["profile"]
 
-    def _save_discussion(self, session_id, question_id, owner, text, result):
+    def _save_discussion(self, session_id, question_id, owner, text, result, *, attempt):
+        result = dict(result)
+        amendment = apply_clarification(attempt, text, result.pop("clarification_results", None))
         with self.store.connect() as db:
             db.execute("INSERT INTO discussions(session_id,question_id,message,reply,mode) VALUES(?,?,?,?,?)",
                        (session_id, question_id, text, result["reply"], result["mode"]))
+            if amendment:
+                db.execute("UPDATE attempts SET score=?, feedback=json_patch(feedback, ?) WHERE session_id=? AND question_id=?",
+                           (amendment["score"], json.dumps(amendment, ensure_ascii=False), session_id, question_id))
         return {"discussion": result, "session": self.reader.state(session_id, owner=owner)}
 
     def discussion(self, session_id, body, *, owner=""):
@@ -162,30 +169,44 @@ class TrainingService:
                 result = self.discuss(card, attempt, text, self.settings, profile=profile, voice=body.voice)
             except MODEL_ERRORS as error:
                 raise self._model_failure("discuss", body.question_id, error) from None
-            return self._save_discussion(session_id, body.question_id, owner, text, result)
+            return self._save_discussion(session_id, body.question_id, owner, text, result, attempt=attempt)
 
     async def stream_turn(self, session_id, body, *, owner, reviewing):
         with self._reserve_session(session_id, owner):
             if reviewing:
                 card, text, attempt, profile = await run_sync(self._prepare_discussion, session_id, body, owner)
                 messages, parse = discussion_request(card, attempt, text, self.settings, profile, body.voice)
-                operation, field, save = "discuss", "reply", self._save_discussion
+                operation, field = "discuss", "reply"
+                save = partial(self._save_discussion, attempt=attempt)
+                # Save the graded turn before showing a reply that may reveal the solution.
+                preview_allowed = not pending_criteria(attempt)
             else:
                 card, text, profile = await run_sync(self._prepare_answer, session_id, body, owner)
                 messages, parse = evaluation_request(card, text, self.settings, profile, body.voice)
                 operation, field, save = "evaluate", "feedback", self._save_answer
+                preview_allowed = True
             result = None
             try:
                 async with aclosing(trainer_stream(self.stream_client, self.settings, messages, parse, field)) as events:
                     async for event in events:
                         if event["type"] == "result":
                             result = event["data"]
-                        else:
+                        elif preview_allowed:
                             yield event
             except MODEL_ERRORS as error:
                 raise self._model_failure(operation, body.question_id, error) from None
             result = await run_sync(save, session_id, body.question_id, owner, text, result)
             yield {"type": "result", "data": result}
+
+    def reveal_reference(self, session_id, question_id, *, owner=""):
+        with self._reserve_session(session_id, owner):
+            state = self.reader.state(session_id, owner=owner)
+            if state["completed"] or not state["reviewing"] or state["question"]["id"] != question_id:
+                raise TrainingError(409, "Разбор доступен для текущего отвеченного вопроса.")
+            with self.store.connect() as db:
+                db.execute("UPDATE attempts SET feedback=json_remove(feedback, '$.clarification_ids') "
+                           "WHERE session_id=? AND question_id=?", (session_id, question_id))
+            return self.reader.state(session_id, owner=owner)
 
     def next_question(self, session_id, body, *, owner=""):
         with self._reserve_session(session_id, owner):
