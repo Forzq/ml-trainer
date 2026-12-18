@@ -1,0 +1,5 @@
+version: 1
+bundleID: net.dynv6.mockroom.ios
+product: Mockroom
+infoPath: App-Info.plist
+iconPath: AppIcon.png

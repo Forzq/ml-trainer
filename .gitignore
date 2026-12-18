@@ -10,3 +10,7 @@ logs/
 !/web/mockroom.ico
 /desktop-client/node_modules/
 /desktop-client/dist/
+/ios-client/.build/
+/ios-client/.bsp/
+/ios-client/.swiftpm/
+/ios-client/xtool/
