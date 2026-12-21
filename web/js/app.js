@@ -84,7 +84,7 @@ async function route() {
   if (!state.config) return;
   if (state.busy) { toast("Дождись завершения запроса."); history.replaceState(null, "", `#${state.page}`); return; }
   const [page, ...path] = location.hash.slice(1).split("/");
-  const nextPage = ["home", "library", "progress", "history", "training", "settings"].includes(page) ? page : "home";
+  const nextPage = ["home", "library", "progress", "village", "history", "training", "settings"].includes(page) ? page : "home";
   const previousPage = state.page;
   const opensTrainingStudy = nextPage === "library" && path[0] === "question" && path[2] === "training"
     && state.session?.reviewing && path[1] === String(state.session.question.id);
@@ -106,6 +106,7 @@ async function route() {
     if (state.page === "home") await renderHome();
     else if (state.page === "library") await renderLibrary(path);
     else if (state.page === "progress") await renderProgress(path, previousPage !== "progress");
+    else if (state.page === "village") await renderVillage();
     else if (state.page === "history") await renderHistory();
     else if (state.page === "settings") renderSettings();
     else {

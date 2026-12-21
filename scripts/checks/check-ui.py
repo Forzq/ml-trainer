@@ -511,12 +511,73 @@ def main():
                 page.locator('#start-form button[type="submit"]').click()
                 page.wait_for_function("state.session?.topic === 'classical_ml' && !!document.querySelector('#answer-input')")
                 assert page.evaluate("state.session.question.id") in metric_ids
+                village_link = page.get_by_role("link", name="Еноты", exact=True)
+                village_link.click()
+                expect(page.locator(".village-resident")).to_have_count(6)
+                expect(page.locator(".project-button")).to_have_count(3)
+                page.wait_for_load_state("networkidle")
+                assert page.evaluate("""async () => {
+                    const urls = new Set([...document.querySelectorAll('.village-clearing, .village-resident .raccoon-sprite, .project-preview .project-sprite')]
+                        .map(el => getComputedStyle(el).backgroundImage.slice(5, -2)));
+                    for (const url of urls) {
+                        const image = new Image();
+                        image.src = url;
+                        await image.decode();
+                    }
+                    return urls.size === 4;
+                }""")
+                assert page.evaluate("""() => {
+                    const stages = (a, b) => villageProjects(villagers.map((_, i) => ({
+                        percent: i % 2 ? b : a
+                    }))).map(project => project.stage).join("");
+                    return stages(100, 4) === "000" && stages(5, 5) === "111"
+                        && stages(14, 30) === "111" && stages(15, 15) === "222"
+                        && stages(30, 29) === "222" && stages(30, 30) === "333";
+                }""")
+                assert page.evaluate("""() => {
+                    const counts = [[0, 0], [29, 100], [30, 100], [69, 100], [70, 100], [8, 27]];
+                    const topics = state.config.topics.map(({id}, i) => ({
+                        id, attempted: counts[i][1], mastered: counts[i][0], total: counts[i][1]
+                    }));
+                    const residents = villageResidents(topics.reverse());
+                    return villageProjects(residents).map(item => item.stage).join("") === "032"
+                        && residents.map(item => item.stage).join("") === "001120"
+                        && residents[5].remaining === 1 && residents[5].percent === 29
+                        && projectPractice(residents[5], 30).includes("Осталось вопросов — 1");
+                }""")
+                if not page.locator(".village-scene.paused").count():
+                    page.locator(".village-scene [data-play]").click()
+                page.locator(".project-button").last.click()
+                expect(page.locator("#project-title")).to_have_text("Домик на дереве")
+                expect(page.locator("#project-dialog")).to_contain_text("от 70 баллов")
+                expect(page.locator(".project-steps li")).to_have_count(3)
+                expect(page.locator(".project-lines p")).to_have_count(4)
+                page.locator('#project-dialog [data-practice="dl"]').click()
+                expect(page.locator("#session-topic")).to_have_value("dl")
+                page.keyboard.press("Escape")
+                expect(page.locator(".village-line strong")).to_have_text("Шпунт")
+                page.locator(".village-scene [data-next]").click()
+                expect(page.locator(".village-line strong")).to_have_text("Рута")
+                expect(page.locator(".speaking .resident-label")).to_have_text("Рута")
+                page.locator(".village-resident").last.click()
+                expect(page.locator(".resident-stages li")).to_have_count(3)
+                expect(page.locator(".resident-hint")).to_contain_text("70 баллов")
+                page.locator('#resident-dialog [data-practice="ml_system_design"]').click()
+                expect(page.locator("#session-topic")).to_have_value("ml_system_design")
+                page.keyboard.press("Escape")
                 library_link.click()
                 page.get_by_role("link", name="Карта вопросов", exact=True).click()
                 expect(page.locator(".question-map")).to_be_visible()
                 settings_link.click()
                 page.locator("#direction-choice").select_option("devops")
                 expect(page.locator("html")).to_have_attribute("data-direction", "devops")
+                village_link.click()
+                expect(page.locator(".village-resident")).to_have_count(6)
+                expect(page.locator(".resident-progress").first).to_contain_text("Основы DevOps и Linux")
+                page.wait_for_load_state("networkidle")
+                page.locator(".project-button").first.click()
+                expect(page.locator('#project-dialog [data-practice="devops_linux"]')).to_be_visible()
+                page.keyboard.press("Escape")
                 overview_link.click()
                 expect(page.get_by_role("heading", name="Практика DevOps-интервью")).to_be_visible()
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
@@ -534,8 +595,9 @@ def main():
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
                 page.screenshot(path=str(ROOT / "logs/preview-signin.png"))
                 assert errors == [], errors
+                context.close()
                 browser.close()
-                print(json.dumps({"result": "passed", "checks": ["dark default", "theme switching and persistence", "home", "settings", "topic session", "draft restore", "demo evaluation", "skip", "results", "history", "vector search", "microphone recording and release", "Fish playback and stop", "late TTS response cancellation", "automatic feedback narration", "manual replay while auto off", "live volume without new request", "zero volume", "voice preferences persistence", "mobile layout", "global counters beyond 30 sessions", "history pagination and old session replay", "balanced all-topic session", "progress graph and skill practice"], "javascript_errors": errors}, ensure_ascii=False))
+                print(json.dumps({"result": "passed", "checks": ["dark default", "theme switching and persistence", "home", "settings", "topic session", "draft restore", "demo evaluation", "skip", "results", "history", "vector search", "microphone recording and release", "Fish playback and stop", "late TTS response cancellation", "automatic feedback narration", "manual replay while auto off", "live volume without new request", "zero volume", "voice preferences persistence", "mobile layout", "global counters beyond 30 sessions", "history pagination and old session replay", "balanced all-topic session", "progress graph and skill practice", "village growth, shared projects and dialogue"], "javascript_errors": errors}, ensure_ascii=False))
         finally:
             server.should_exit = True
             thread.join(timeout=30)

@@ -18,6 +18,7 @@
   <link rel="stylesheet" href="/static/css/account.css">
   <link rel="stylesheet" href="/static/css/beta.css">
   <link rel="stylesheet" href="/static/css/progress.css">
+  <link rel="stylesheet" href="/static/css/village.css">
   <link rel="stylesheet" href="/static/css/question-map.css">
   <link rel="stylesheet" href="/static/css/question-study.css">
   <link rel="stylesheet" href="/static/vendor/katex/katex.min.css">
@@ -42,6 +43,8 @@
   <script src="/static/js/pages/question-map.js" defer></script>
   <script src="/static/js/pages/history.js" defer></script>
   <script src="/static/js/pages/progress.js" defer></script>
+  <script src="/static/js/pages/village.js" defer></script>
+  <script src="/static/js/pages/village-projects.js" defer></script>
   <script src="/static/js/audio/playback.js" defer></script>
   <script src="/static/js/audio/recording.js" defer></script>
   <script src="/static/js/core/state.js" defer></script>
@@ -60,6 +63,7 @@
     <symbol id="i-grid" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></symbol>
     <symbol id="i-cards" viewBox="0 0 24 24"><rect x="5" y="7" width="15" height="14" rx="3"/><path d="M16 3H5a3 3 0 0 0-3 3v10M9 12h7m-7 4h4"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-paw" viewBox="0 0 24 24"><ellipse cx="4.3" cy="10" rx="1.8" ry="2.5" transform="rotate(-20 4.3 10)"/><ellipse cx="9.3" cy="5.8" rx="1.9" ry="2.8"/><ellipse cx="14.7" cy="5.8" rx="1.9" ry="2.8"/><ellipse cx="19.7" cy="10" rx="1.8" ry="2.5" transform="rotate(20 19.7 10)"/><path d="M6 16c2-3 3.5-5 6-5s4 2 6 5c2.4 4-1.6 6-4 4.7a5 5 0 0 0-4 0C7.6 22 3.6 20 6 16Z"/></symbol>
     <symbol id="i-map" viewBox="0 0 24 24"><path d="M9 12h3m0 0V6h3m-3 6v6h3"/><rect x="3" y="9" width="6" height="6" rx="1.5"/><rect x="15" y="3" width="6" height="6" rx="1.5"/><rect x="15" y="15" width="6" height="6" rx="1.5"/></symbol>
     <symbol id="i-settings" viewBox="0 0 24 24"><path d="M4 7h16M4 17h16"/><circle cx="9" cy="7" r="3"/><circle cx="16" cy="17" r="3"/></symbol>
     <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M4 12h15m-6-6 6 6-6 6"/></symbol>
@@ -84,6 +88,7 @@
       <a class="nav-link active" href="#home" data-page="home" aria-label="Обзор" title="Обзор"><svg><use href="#i-grid"/></svg><span class="nav-text">Обзор</span></a>
       <a class="nav-link" href="#library" data-page="library" aria-label="Банк вопросов" title="Банк вопросов"><svg><use href="#i-cards"/></svg><span class="nav-text"><span class="wide-name">Банк вопросов</span><span class="short-name">Вопросы</span></span><span id="nav-count" class="nav-count">—</span></a>
       <a class="nav-link" href="#progress" data-page="progress" aria-label="Прогресс" title="Прогресс"><svg><use href="#i-map"/></svg><span class="nav-text">Прогресс</span></a>
+      <a class="nav-link" href="#village" data-page="village" aria-label="Еноты" title="Деревня енотов"><svg><use href="#i-paw"/></svg><span class="nav-text">Еноты</span></a>
       <a class="nav-link" href="#history" data-page="history" aria-label="История" title="История"><svg><use href="#i-clock"/></svg><span class="nav-text">История</span></a>
     </nav>
     <div class="sidebar-bottom">
