@@ -28,7 +28,11 @@ async function record() {
   button.disabled = true;
   try {
     const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
-    if (state.page !== "training" || state.session?.id !== sessionId || state.session?.question?.id !== questionId) { stream.getTracks().forEach((track) => track.stop()); return; }
+    if (state.page !== "training" || state.session?.id !== sessionId || state.session?.question?.id !== questionId || $("#previous-question-dialog")?.open) {
+      stream.getTracks().forEach((track) => track.stop());
+      button.disabled = false;
+      return;
+    }
     state.stream = stream;
     const mime = ["audio/webm;codecs=opus", "audio/webm", "audio/mp4"].find((type) => MediaRecorder.isTypeSupported(type));
     const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);

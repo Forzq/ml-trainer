@@ -159,9 +159,22 @@ def main():
                 assert page.evaluate("state.session.attempts[0].discussion.length") == 1
                 page.get_by_role("button", name="Следующий вопрос", exact=True).click()
                 page.wait_for_function("state.session.current_index === 1 && !state.session.reviewing")
-                expect(page.locator(".message-text")).to_have_count(1)
+                expect(page.locator("#chat-messages .message-text")).to_have_count(1)
                 expect(page.locator("#answer-input")).to_have_value("")
-                assert page.evaluate("state.session.question.id") != first_question
+                current_question = page.evaluate("state.session.question.id")
+                assert current_question != first_question
+                answer_input.fill("Черновик второго ответа")
+                page.get_by_role("button", name="Предыдущий вопрос").click()
+                previous = page.get_by_role("dialog", name="Вопрос 1 из 2")
+                expect(previous).to_be_visible()
+                expect(previous).to_contain_text("Я уже упомянул новые данные")
+                expect(previous).to_contain_text("Демо-режим")
+                expect(previous.get_by_role("textbox")).to_have_count(0)
+                previous.get_by_role("button", name="К текущему вопросу").click()
+                expect(previous).not_to_be_visible()
+                expect(answer_input).to_have_value("Черновик второго ответа")
+                assert page.evaluate("state.session.question.id") == current_question
+                answer_input.fill("")
                 page.get_by_role("button", name="Пока не знаю — показать объяснение").click()
                 expect(page.get_by_role("button", name="Итоги тренировки")).to_be_visible()
                 assert not page.evaluate("state.session.completed")

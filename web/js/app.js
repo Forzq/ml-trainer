@@ -150,6 +150,7 @@ document.addEventListener("click", async (event) => {
     }
     else if (action === "stop-preview") cancelSpeech();
     else if (action === "resume") location.hash = "training";
+    else if (action === "previous-question") openPreviousQuestion();
     else if (action === "review-study" && state.session?.reviewing) {
       location.hash = `library/question/${state.session.question.id}/training`;
     }

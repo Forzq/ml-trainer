@@ -24,6 +24,11 @@
 .live-help summary { color: var(--secondary); }
 .live-help p { margin-top: 8px; }
 .chat-header { color: var(--secondary); font-size: 13px; }
+.previous-question-dialog { width: min(760px, calc(100% - 32px)); }
+.previous-question-dialog[open] { display: flex; flex-direction: column; }
+.previous-question-dialog .chat-messages { min-height: 0; margin-block: 16px; padding-inline: 0; }
+.previous-question-dialog form { display: flex; justify-content: flex-end; }
+.clarification-note { margin-top: 12px; color: var(--secondary); font-size: 13px; }
 .chat-status { display: inline-flex; gap: 8px; align-items: center; }
 .status-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
 .chat-messages { padding: 12px 20px 24px; min-height: 180px; max-height: clamp(320px, 46vh, 620px); overflow-y: auto; }

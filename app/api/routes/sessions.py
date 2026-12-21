@@ -57,6 +57,10 @@ def create_router(app):
             return stream_turn(app.state.training, request, session_id, body, reviewing=True)
         return app.state.training.discussion(session_id, body, owner=request.state.owner)
 
+    @router.post("/{session_id}/reveal")
+    def reveal_reference(session_id: str, body: NextQuestion, request: Request):
+        return app.state.training.reveal_reference(session_id, body.question_id, owner=request.state.owner)
+
     @router.post("/{session_id}/next")
     def next_question(session_id: str, body: NextQuestion, request: Request):
         return app.state.training.next_question(session_id, body, owner=request.state.owner)
