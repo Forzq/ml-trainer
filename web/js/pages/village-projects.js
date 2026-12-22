@@ -110,6 +110,10 @@ function showVillageProject(project, masteryScore) {
 function villageConversation() {
   return `<div class="village-conversation" role="group" aria-label="Разговор на поляне">
     <div class="village-line"><strong></strong><span></span></div>
+    <button class="icon-button" type="button" data-roll aria-label="Новая игра енотов" title="Новая игра енотов">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="4"/>
+        <path stroke-width="3" d="M8 8h.1M16 8h.1M12 12h.1M8 16h.1M16 16h.1"/></svg>
+    </button>
     <button class="icon-button" type="button" data-play></button>
     <button class="icon-button" type="button" data-next aria-label="Следующая реплика" title="Следующая реплика">${icon("arrow")}</button>
   </div>`;
@@ -119,7 +123,13 @@ function playVillageScene(scene, projects) {
   const toggle = scene.querySelector("[data-play]");
   const caption = scene.querySelector(".village-line");
   const residents = scene.querySelectorAll(".village-resident");
-  let paused = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const clearing = scene.querySelector(".village-clearing");
+  const roll = scene.querySelector("[data-roll]");
+  const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+  const duration = 4700;
+  const remaining = [];
+  let paused = reducedMotion.matches;
+  let stopGame, lastGame, linesUntilGame = 1;
   let index = 0, line = 0, aside = false, timer;
 
   function dialogue() {
@@ -133,20 +143,41 @@ function playVillageScene(scene, projects) {
     timer = setTimeout(() => {
       if (!scene.isConnected) return;
       if (document.hidden || document.querySelector("dialog[open]")) schedule();
-      else advance();
-    }, 4700);
+      else if (stopGame || linesUntilGame || !startGame()) advance();
+    }, duration);
   }
 
-  function display() {
-    const speaker = projects[index].pair[line % 2];
-    residents.forEach(el => el.classList.toggle("speaking", Number(el.dataset.resident) === speaker.index));
+  function startGame() {
+    if (paused || reducedMotion.matches || clearing.querySelector("[data-curious], [data-trick], :focus-visible")) return false;
+    if (!remaining.length) remaining.push(...villageGames);
+    const choices = remaining.filter(game => game !== lastGame);
+    const game = choices[Math.floor(Math.random() * choices.length)];
+    remaining.splice(remaining.indexOf(game), 1);
+    lastGame = game;
+    linesUntilGame = 3;
+    stopGame = animateVillageGame(clearing, game, duration);
+    display(villagers[game.cast[0]], game.line, game.cast[0]);
+    return true;
+  }
+
+  function interrupt() {
+    if (!stopGame) return;
+    stopGame();
+    stopGame = null;
+    display();
+  }
+
+  function display(speaker = projects[index].pair[line % 2], text = dialogue()[line], speakerId = speaker.index) {
+    residents.forEach(el => el.classList.toggle("speaking", Number(el.dataset.resident) === speakerId));
     caption.style.setProperty("--coat", speaker.color);
     caption.querySelector("strong").textContent = speaker.name;
-    caption.querySelector("span").textContent = dialogue()[line];
+    caption.querySelector("span").textContent = text;
     schedule();
   }
 
   function advance() {
+    interrupt();
+    if (linesUntilGame) linesUntilGame--;
     if (++line === dialogue().length) {
       line = 0;
       index = (index + 1) % projects.length;
@@ -157,6 +188,7 @@ function playVillageScene(scene, projects) {
 
   function updatePlayback() {
     scene.classList.toggle("paused", paused);
+    roll.disabled = paused;
     caption.setAttribute("aria-live", paused ? "polite" : "off");
     toggle.title = paused ? "Продолжить разговор и прогулку" : "Приостановить разговор и прогулку";
     toggle.setAttribute("aria-label", toggle.title);
@@ -166,12 +198,19 @@ function playVillageScene(scene, projects) {
     schedule();
   }
 
-  toggle.onclick = () => { paused = !paused; updatePlayback(); };
+  roll.onclick = () => { interrupt(); startGame(); };
+  toggle.onclick = () => { interrupt(); paused = !paused; updatePlayback(); };
   scene.querySelector("[data-next]").onclick = advance;
   updatePlayback();
   display();
   return {
+    interrupt,
+    destroy() {
+      clearTimeout(timer);
+      stopGame?.();
+    },
     select(projectIndex) {
+      interrupt();
       index = projectIndex;
       aside = false;
       line = 0;

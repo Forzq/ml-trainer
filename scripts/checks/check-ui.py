@@ -18,6 +18,7 @@ sys.path.insert(0, str(ROOT))
 import httpx
 import uvicorn
 from playwright.sync_api import expect, sync_playwright
+from village_play import check_village_play
 
 from app.core.config import Settings
 from app.server import create_app
@@ -545,6 +546,7 @@ def main():
                         && residents[5].remaining === 1 && residents[5].percent === 29
                         && projectPractice(residents[5], 30).includes("Осталось вопросов — 1");
                 }""")
+                check_village_play(page, ROOT / "logs")
                 if not page.locator(".village-scene.paused").count():
                     page.locator(".village-scene [data-play]").click()
                 page.locator(".project-button").last.click()

@@ -1,0 +1,75 @@
+.village .page-title > div { width: 100%; }
+.village-heading, .village-weather [data-search-city] {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.village-heading { flex-wrap: wrap; justify-content: space-between; }
+.village-heading [data-weather-open] { max-width: 100%; overflow-wrap: anywhere; }
+.village-weather { width: 470px; }
+.village-weather p, .village-weather small {
+  display: block;
+  margin-top: 14px;
+  color: var(--secondary);
+  line-height: 1.55;
+}
+.village-weather a { color: var(--accent); }
+.village-weather [data-search-city], .village-weather [data-weather-off] { margin-top: 16px; }
+.village-weather input {
+  min-width: 0;
+  min-height: 40px;
+  flex: 1;
+  padding: 8px 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--bg);
+}
+.village-weather [data-cities]:not(:empty) { display: grid; gap: 6px; margin-top: 12px; }
+.village-weather [data-cities] button { justify-content: flex-start; text-align: left; }
+.village-sky {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  transition: background-color 1.2s;
+}
+.village-sky[data-light="night"] { background: #0e134759; }
+.village-sky[data-light="day"] { background: linear-gradient(#ffdb9240, #ffdb9208); }
+.village-sky::before, .village-sky::after { content: ""; position: absolute; inset: 0; }
+.village-sky[data-weather="clear"][data-light="day"]::before {
+  background: radial-gradient(ellipse at 30% 0, #fff4bb70, transparent 55%);
+}
+.village-sky[data-weather="clouds"]::before { background: linear-gradient(#62658170, #7a8a9822); }
+.village-sky[data-weather="fog"]::before {
+  background: linear-gradient(#d1dfed44, #e0e6f4a1 60%, #d1dfed44);
+}
+.village-sky:is([data-weather="rain"], [data-weather="storm"])::before { background: #20345455; }
+.village-sky[data-weather="storm"]::before { background: #131d46a1; }
+.village-sky:is([data-weather="rain"], [data-weather="storm"])::after {
+  inset: 0 -20%;
+  background: radial-gradient(ellipse 1px 9px at 15% 34%, #dfedffaf, transparent),
+              radial-gradient(ellipse 1px 6px at 64% 73%, #b9d1ff99, transparent);
+  background-size: 55px 85px, 76px 120px;
+  transform: skewX(-12deg);
+  animation: village-rain .65s linear infinite;
+}
+.village-sky[data-weather="storm"]::after { animation-duration: .39s; transform: skewX(-23deg); }
+.village-sky[data-weather="snow"]::before {
+  background: linear-gradient(#d7ebff35, #e2efff0d 55%, #f6faff55);
+}
+.village-sky[data-weather="snow"]::after {
+  background: radial-gradient(circle at 16% 21%, #fffd 1.6px, transparent 2.8px),
+              radial-gradient(circle at 74% 66%, #ffffffe6 2px, transparent 3.2px),
+              radial-gradient(circle at 42% 52%, #fffa 1px, transparent 2px);
+  background-size: 96px 130px, 137px 188px, 63px 98px;
+  animation: village-snow 6s linear infinite;
+}
+@keyframes village-rain { to { background-position: 0 340px, 0 360px; } }
+@keyframes village-snow { to { background-position: 96px 260px, -137px 376px, 63px 98px; } }
+.village-scene.paused .village-sky::after, .village:has(dialog[open]) .village-sky::after {
+  animation-play-state: paused;
+}
+@media (max-width: 680px) {
+  .village-heading h1 { font-size: 20px; }
+  .village-heading [data-weather-open] { padding: 5px 8px; }
+}

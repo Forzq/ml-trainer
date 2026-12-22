@@ -76,7 +76,7 @@ function residentButton(resident) {
   const { index, name, color, stage } = resident;
   return `<button type="button" class="village-resident" data-resident="${index}" data-stage="${stage}"
       style="--coat:${color};--delay:-${index * 1.37}s" aria-label="${name}, ${growthStages[stage].name}" aria-haspopup="dialog">
-    <span class="resident-step">${raccoonSprite(index, stage)}</span>
+    <span class="resident-motion"><span class="resident-step">${raccoonSprite(index, stage)}</span></span>
     <span class="resident-label">${name}</span>
   </button>`;
 }
@@ -131,11 +131,18 @@ async function renderVillage() {
   const projects = villageProjects(residents);
   setPage(`<section class="village">
       <header class="page-title"><div>
-        <h1>Деревня енотов</h1>
+        <div class="village-heading">
+          <h1>Деревня енотов</h1>
+          <button type="button" class="button small" data-weather-open aria-haspopup="dialog">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 19a5 5 0 0 1-1-10 7 7 0 0 1 13 3 3.5 3.5 0 0 1-1 7Z"/><path d="M4 8a4 4 0 0 1 7-3M3 3l1 1m3-3v1"/></svg>
+            <span>Погода</span>
+          </button>
+        </div>
         <p>Для роста и строек засчитываются вопросы с оценкой от ${progress.mastery_score} баллов. Енот становится подростком на ${growthStages[1].threshold}% темы, взрослым — на ${growthStages[2].threshold}%.</p>
       </div></header>
       <div class="village-scene">
         <div class="village-clearing" role="group" aria-label="Поляна">
+          <div class="village-sky" aria-hidden="true"></div>
           ${projects.map(projectClearing).join("")}
         </div>
         ${villageConversation()}
@@ -146,8 +153,16 @@ async function renderVillage() {
       <div class="village-roster">${residents.map(residentProgress).join("")}</div>
       <dialog class="modal resident-dialog" id="resident-dialog" aria-labelledby="resident-title"></dialog>
       <dialog class="modal project-dialog" id="project-dialog" aria-labelledby="project-title"></dialog>
+      ${villageWeatherDialog()}
     </section>`, "Еноты");
-  const conversation = playVillageScene($(".village-scene"), projects);
+  const scene = $(".village-scene");
+  const conversation = playVillageScene(scene, projects);
+  enableVillagePlay(scene, conversation);
+  const stopWeather = enableVillageWeather($(".village"), config);
+  disposeVillage = () => {
+    stopWeather();
+    conversation.destroy();
+  };
   $(".village").addEventListener("click", event => {
     const button = event.target.closest("button");
     if (!button) return;

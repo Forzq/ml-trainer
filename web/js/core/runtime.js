@@ -77,7 +77,11 @@ function formatDate(value) {
   return new Date(value.replace(" ", "T") + "Z").toLocaleString("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 }
 
+let disposeVillage;
+
 function setPage(html, label) {
+  disposeVillage?.();
+  disposeVillage = null;
   activeQuestionMap?.destroy();
   activeQuestionMap = null;
   const content = $("#app-content");
