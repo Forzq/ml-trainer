@@ -73,45 +73,51 @@ function performVillageTrick(clearing, actor, partner, trick, caught, done) {
   const sign = Math.sign(dx) || 1;
   const motion = button.querySelector(".resident-motion");
   const targetX = x + dx, targetY = y + dy;
-  const pose = (left, top, angle, scale = 1) =>
-    `translate(${left}px, ${top}px) rotate(${angle}deg) scaleY(${scale})`;
-  const idle = pose(0, 0, 0);
-  const lean = pose(dx * .23, dy * .12, sign * 7);
-  const crouch = pose(-sign * width * .06, 0, -sign * 6, .82);
+  const pose = (left, top, angle = 0) => `translate(${left}px, ${top}px) rotate(${angle}deg)`;
+  const idle = pose(0, 0);
+  const lean = pose(dx * .1, 0);
+  const crouch = pose(-sign * width * .04, 0);
   const gift = villageGifts.includes(trick);
   const jump = trick === "pounce" || (partner && age === 0);
   let duration = 420;
   let windup;
   if (trick === "pet") {
-    windup = [pose(0, 0, -7, .93), pose(0, 0, 6, .98), pose(0, 0, -4, .94)];
+    windup = [idle, idle, idle];
   } else if (trick === "book") {
-    windup = [crouch, pose(0, 0, -sign * 10, .89), pose(sign * width * .12, 0, sign * 11)];
+    windup = [crouch, idle, lean];
   } else if (trick === "photo") {
-    windup = [lean, lean, pose(0, -height * .05, -sign * 4)];
+    windup = [lean, lean, pose(0, -height * .05)];
   } else if (gift) {
-    windup = [crouch, pose(0, -height * .08, sign * 7), lean];
+    windup = [crouch, pose(0, -height * .08), lean];
   } else if (jump) {
-    windup = [crouch, pose(dx * .4, Math.min(dy, 0) - height * .38, sign * 12, 1.06),
-      pose(dx * .78, dy * .64 - height * .13, sign * 6, .96)];
+    // Sample a ballistic arc after the short crouch. Only the root travels here.
+    const rise = height * .4 + Math.max(0, -dy) * .24;
+    const endY = Math.min(dy * .64, 0) - height * .09;
+    windup = [crouch, crouch, crouch];
+    for (let i = 1; i <= 7; i++) {
+      const t = i / 7;
+      windup.push(pose(-sign * width * .04 * (1 - t) + dx * .78 * t, endY * t - 4 * rise * t * (1 - t)));
+    }
   } else if (trick === "bite") {
     duration = 490;
-    windup = [crouch, crouch, pose(dx * .8, dy * .75 + height * .1, sign * 12)];
+    windup = [crouch, crouch, pose(dx * .72, Math.min(0, dy * .6))];
   } else {
-    windup = [lean, pose(dx * .54, dy * .48 + height * .09, sign * 9)];
+    windup = [lean, pose(dx * .42, Math.min(0, dy * .32))];
   }
 
   const start = getComputedStyle(motion).transform;
+  villageTrickTargets.set(button, { x: dx, y: dy - height * .55 });
   button.dataset.trick = trick;
   if (partner) {
     const other = partner.button;
+    villageTrickTargets.set(other, { x: partner.dx, y: partner.dy - partner.height * .55 });
     other.dataset.trick = trick;
     other.querySelector(".resident-motion").animate([
-      idle, pose(0, 0, sign * 5, .92),
-      pose(partner.dx * .5, partner.dy * .4 - partner.height * .12, -sign * 9), idle,
-    ].map(transform => ({ transform })), { duration: 920, easing: "ease-in-out" });
+      idle, idle, pose(partner.dx * .5, -partner.height * .12), idle,
+    ].map(transform => ({ transform })), { id: "partner", duration: 920, easing: "ease-in-out" });
   }
   motion.animate([start, ...windup].map(transform => ({ transform })), {
-    duration, easing: "ease-in", fill: "forwards",
+    duration, easing: jump ? "linear" : "ease-in", fill: "forwards",
   }).onfinish = event => {
     const hit = caught();
     const float = (kind, left, top, message) => villageEffect(clearing, kind, left, top, [
@@ -138,11 +144,18 @@ function performVillageTrick(clearing, actor, partner, trick, caught, done) {
       float(trick === "bite" ? "bite" : "paw", targetX, targetY + 8);
       if (partner) float("star", partner.x, partner.y - partner.height * .38);
     }
-    const landing = !hit && jump ? pose(dx * .42, 0, sign * 15, .76) : lean;
+    const landingX = dx * (jump ? .55 : trick === "bite" ? .43 : .1);
+    const landing = pose(landingX, 0);
+    const stepBack = Math.abs(landingX) > width * .12;
     event.target.cancel();
-    motion.animate([windup.at(-1), landing, idle].map(transform => ({ transform })), {
-      duration: 540, easing: "ease-out",
-    }).onfinish = () => {
+    const recovery = motion.animate([
+      { transform: windup.at(-1), easing: "ease-in" },
+      { transform: landing, offset: .24 },
+      { transform: landing, offset: .32 },
+      { transform: idle },
+    ], { id: "land", duration: stepBack ? 800 : 540 });
+    if (stepBack) villageReturnSteps.set(recovery, -120 * landingX / width);
+    recovery.onfinish = () => {
       button.removeAttribute("data-trick");
       partner?.button.removeAttribute("data-trick");
       done();

@@ -21,6 +21,7 @@ def check_village_play(page, logs):
     clearing.scroll_into_view_if_needed()
     residents = clearing.locator(".village-resident")
     assert residents.evaluate_all("buttons => buttons.map(b => b.dataset.stage).join('')") == "021201"
+    check_models(page, clearing)
     check_games(page, clearing, logs)
 
     def center(index):
@@ -71,7 +72,7 @@ def check_village_play(page, logs):
 
     move_to(4)
     expect(residents.nth(4)).to_have_attribute("data-trick", "pounce")
-    # Freeze at the apex and click the part of the sprite above the original button.
+    # Freeze at the apex and click the part of the model above the original button.
     point = residents.nth(4).evaluate("""button => {
         const motion = button.querySelector('.resident-motion');
         const jump = motion.getAnimations()[0];
@@ -99,6 +100,33 @@ def check_village_play(page, logs):
     page.set_viewport_size(previous_size)
     page.evaluate("renderVillage()")
     check_weather(page, logs)
+
+
+def check_models(page, clearing):
+    models = clearing.locator("canvas.resident-model")
+    expect(models).to_have_count(6)
+    assert models.evaluate_all("""canvases => canvases.every(canvas => {
+        const ctx = canvas.getContext("2d");
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        return pixels.some((channel, i) => i % 4 === 3 && channel !== 0);
+    })""")
+    assert page.evaluate("""() => {
+        for (const age of [0, 1, 2]) {
+            const pose = (step, action = "", beat = 0, lift = 0) => raccoonPose({
+                id: 0, age, time: 0, face: .5, action, beat, lift, lean: 0, aimY: 0,
+                walk: step == null ? null : raccoonWalk(.12 + .13 * step / 4, 24, 32),
+            });
+            const a = pose(.25), b = pose(.75), c = pose(1.5);
+            const fixed = a.legs[0].ankle, later = b.legs[0].ankle;
+            if (Math.abs(fixed.x - later.x - 3) > .01 || Math.abs(fixed.y - later.y - 4) > .01) return false;
+            if (a.legs[1].ankle.y >= -5 || c.legs[0].ankle.y >= -5) return false;
+            if (a.arms[0].hand.x === b.arms[0].hand.x) return false;
+            const rest = pose(null), crouch = pose(null, "pounce", 22), air = pose(null, "pounce", 40, 35);
+            if (crouch.hip.y <= rest.hip.y || air.legs.some(leg => leg.ankle.y >= -5)) return false;
+            if (air.arms.some(arm => arm.hand.y > arm.shoulder.y)) return false;
+        }
+        return true;
+    }""")
 
 
 def check_games(page, clearing, logs):

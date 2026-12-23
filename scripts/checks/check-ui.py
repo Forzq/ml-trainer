@@ -518,8 +518,9 @@ def main():
                 expect(page.locator(".project-button")).to_have_count(3)
                 page.wait_for_load_state("networkidle")
                 assert page.evaluate("""async () => {
-                    const urls = new Set([...document.querySelectorAll('.village-clearing, .village-resident .raccoon-sprite, .project-preview .project-sprite')]
+                    const urls = new Set([...document.querySelectorAll('.village-clearing, .project-preview .project-sprite')]
                         .map(el => getComputedStyle(el).backgroundImage.slice(5, -2)));
+                    for (const {sheet} of raccoonSprites) urls.add('/static/village/' + sheet.file + '.webp');
                     for (const url of urls) {
                         const image = new Image();
                         image.src = url;

@@ -114,10 +114,9 @@ function enableVillagePlay(scene, conversation) {
       focus = button;
       focus.setAttribute("data-curious", "");
     }
-    const follow = [.32, .22, .12][age];
-    focus.style.setProperty("--follow-x", dx * follow + "px");
-    focus.style.setProperty("--follow-y", dy * follow * .5 + "px");
-    focus.style.setProperty("--lean", dx / nearest.width * 9 + "deg");
+    const gaze = delta => Math.max(-1, Math.min(1, delta * 2.4 / nearest.width));
+    focus.style.setProperty("--look-x", gaze(dx));
+    focus.style.setProperty("--look-y", gaze(dy));
     if (stroked(nearest)) return play("stroke");
     // Let the player lure a youngster out without triggering a chase on a fly-by.
     const now = performance.now();

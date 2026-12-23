@@ -76,7 +76,7 @@ function residentButton(resident) {
   const { index, name, color, stage } = resident;
   return `<button type="button" class="village-resident" data-resident="${index}" data-stage="${stage}"
       style="--coat:${color};--delay:-${index * 1.37}s" aria-label="${name}, ${growthStages[stage].name}" aria-haspopup="dialog">
-    <span class="resident-motion"><span class="resident-step">${raccoonSprite(index, stage)}</span></span>
+    <span class="resident-motion"><canvas class="resident-model" aria-hidden="true"></canvas></span>
     <span class="resident-label">${name}</span>
   </button>`;
 }
@@ -157,9 +157,11 @@ async function renderVillage() {
     </section>`, "Еноты");
   const scene = $(".village-scene");
   const conversation = playVillageScene(scene, projects);
+  const stopActors = animateVillageActors(scene);
   enableVillagePlay(scene, conversation);
   const stopWeather = enableVillageWeather($(".village"), config);
   disposeVillage = () => {
+    stopActors();
     stopWeather();
     conversation.destroy();
   };

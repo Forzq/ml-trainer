@@ -111,13 +111,15 @@ function animateVillageGame(clearing, game, duration) {
   const positions = actors.map(button => button.getBoundingClientRect());
   const unit = Math.min(positions[0].width, bounds.height * .28);
   const animations = [];
-  const transform = (x, y, angle, scale) => `translate(${x}px, ${y}px) rotate(${angle}deg) scaleY(${scale})`;
-
   function move(i, ...beats) {
-    const frames = [[0, 0, 0], ...beats, [100, 0, 0]].map(([time, step, lift, angle = 0, scale = 1]) => ({
-      offset: time / 100, easing: "ease-in-out", transform: transform(step * unit, -lift * unit, angle, scale),
+    const poses = [[0, 0, 0], ...beats, [100, 0, 0]];
+    const frames = poses.map(([time, step, lift], j) => ({
+      offset: time / 100, transform: `translate(${step * unit}px, ${-lift * unit}px)`,
+      easing: lift > 0 ? "ease-in" : poses[j + 1]?.[2] > 0 ? "ease-out" : "ease-in-out",
     }));
-    animations.push(actors[i].querySelector(".resident-motion").animate(frames, duration));
+    const animation = actors[i].querySelector(".resident-motion").animate(frames, duration);
+    villageGamePoses.set(animation, poses);
+    animations.push(animation);
   }
 
   function prop(kind, ...beats) {
