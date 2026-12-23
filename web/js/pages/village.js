@@ -33,20 +33,13 @@ const villagers = [
   },
 ];
 
-// One row per villager, with [left, top, width, height] for each age in source pixels.
-const raccoonSheet = { file: "raccoons", width: 1620, height: 971 };
-const raccoonSprites = [
-  { sheet: raccoonSheet, frames: [[48, 0, 292, 273], [57, 274, 292, 301], [40, 576, 326, 395]] },
-  { sheet: raccoonSheet, frames: [[370, 0, 292, 273], [364, 274, 292, 301], [353, 576, 326, 395]] },
-  { sheet: raccoonSheet, frames: [[654, 0, 292, 273], [655, 274, 292, 301], [646, 576, 326, 395]] },
-  { sheet: raccoonSheet, frames: [[950, 0, 292, 273], [958, 274, 292, 301], [933, 576, 326, 395]] },
-  { sheet: raccoonSheet, frames: [[1264, 0, 292, 273], [1267, 274, 292, 301], [1252, 576, 326, 395]] },
-  { sheet: { file: "ruta", width: 2172, height: 724 }, frames: [[70, 190, 580, 534], [710, 32, 660, 692], [1485, 0, 604, 724]] },
-];
-
+// 3 residents per sheet, one row per age. Each 512px frame has its feet at (256, 488).
 function raccoonSprite(index, stage) {
-  const { sheet, frames } = raccoonSprites[index];
-  return villageSprite("raccoon-sprite", sheet, frames[stage]);
+  const sheet = Math.floor(index / 3) + 1;
+  const column = index % 3;
+  return `<span class="raccoon-sprite" aria-hidden="true"
+    style="background-image:url('/static/village/residents-${sheet}.webp');
+    background-position:${column * 50}% ${stage * 50}%"></span>`;
 }
 
 function villageSprite(className, sheet, [left, top, width, height]) {
@@ -76,7 +69,7 @@ function residentButton(resident) {
   const { index, name, color, stage } = resident;
   return `<button type="button" class="village-resident" data-resident="${index}" data-stage="${stage}"
       style="--coat:${color};--delay:-${index * 1.37}s" aria-label="${name}, ${growthStages[stage].name}" aria-haspopup="dialog">
-    <span class="resident-motion"><canvas class="resident-model" aria-hidden="true"></canvas></span>
+    <span class="resident-motion">${raccoonSprite(index, stage)}</span>
     <span class="resident-label">${name}</span>
   </button>`;
 }
@@ -93,7 +86,7 @@ function residentProgress(resident) {
   </button>`;
 }
 
-function showResident(resident, masteryScore) {
+function showResident(resident, masteryScore, memory, map) {
   const { index, name, stage, percent, remaining, lines, topic } = resident;
   const dialog = $("#resident-dialog");
   dialog.innerHTML = `<div class="modal-heading">
@@ -101,6 +94,8 @@ function showResident(resident, masteryScore) {
       <form method="dialog"><button class="icon-button" aria-label="Закрыть" autofocus>${icon("close")}</button></form>
     </div>
     <p class="resident-quote">«${lines[stage]}»</p>
+    ${memory.profile(index)}
+    <button class="button small" type="button" data-follow="${index}">Пойти за енотом · ${map.desire(index).name}</button>
     <ol class="resident-stages">${growthStages.map((step, age) => `
       <li ${stage === age ? 'aria-current="step"' : ""}>
         ${raccoonSprite(index, age)}
@@ -119,9 +114,9 @@ async function renderVillage() {
   const config = state.config;
   setPage('<div class="loading-state"><span class="spinner"></span>Загружаем деревню…</div>', "Еноты");
   const loading = $("#app-content .loading-state");
-  let progress;
+  let progress, memory;
   try {
-    progress = await api("/progress");
+    [progress, memory] = await Promise.all([api("/progress"), openVillageMemory(config)]);
   } catch (error) {
     if (loading.isConnected) throw error;
     return;
@@ -129,6 +124,7 @@ async function renderVillage() {
   if (!loading.isConnected || state.page !== "village" || state.config !== config) return;
   const residents = villageResidents(progress.topics);
   const projects = villageProjects(residents);
+  const sites = villageSites(projects, progress.totals);
   setPage(`<section class="village">
       <header class="page-title"><div>
         <div class="village-heading">
@@ -141,11 +137,9 @@ async function renderVillage() {
         <p>Для роста и строек засчитываются вопросы с оценкой от ${progress.mastery_score} баллов. Енот становится подростком на ${growthStages[1].threshold}% темы, взрослым — на ${growthStages[2].threshold}%.</p>
       </div></header>
       <div class="village-scene">
-        <div class="village-clearing" role="group" aria-label="Поляна">
-          <div class="village-sky" aria-hidden="true"></div>
-          ${projects.map(projectClearing).join("")}
-        </div>
+        ${villagePanorama(sites, projects)}
         ${villageConversation()}
+        ${villageToys()}
       </div>
       <div class="village-projects" role="group" aria-label="Совместные проекты">
         ${projects.map(projectButton).join("")}
@@ -153,22 +147,45 @@ async function renderVillage() {
       <div class="village-roster">${residents.map(residentProgress).join("")}</div>
       <dialog class="modal resident-dialog" id="resident-dialog" aria-labelledby="resident-title"></dialog>
       <dialog class="modal project-dialog" id="project-dialog" aria-labelledby="project-title"></dialog>
+      <dialog class="modal resident-dialog" id="village-diary" aria-labelledby="diary-title"></dialog>
       ${villageWeatherDialog()}
     </section>`, "Еноты");
   const scene = $(".village-scene");
-  const conversation = playVillageScene(scene, projects);
-  const stopActors = animateVillageActors(scene);
-  enableVillagePlay(scene, conversation);
+  const stopMotion = enableVillageMotion(scene);
+  const map = enableVillageMap(scene, memory, sites);
+  const goal = scene.querySelector(".village-goal span");
+  memory.subscribe((data, error) => {
+    goal.textContent = error ? "Не удалось сохранить встречу. Проверь подключение." : sites.goal;
+  });
+  const conversation = playVillageScene(scene, projects, memory, map);
+  const stopPlay = enableVillagePlay(scene, conversation);
   const stopWeather = enableVillageWeather($(".village"), config);
   disposeVillage = () => {
-    stopActors();
+    stopMotion();
+    stopPlay();
     stopWeather();
     conversation.destroy();
+    map.destroy();
   };
   $(".village").addEventListener("click", event => {
+    if (conversation.give(event)) return;
     const button = event.target.closest("button");
     if (!button) return;
-    if (button.dataset.resident !== undefined) showResident(residents[button.dataset.resident], progress.mastery_score);
+    if (button.dataset.resident !== undefined) showResident(residents[button.dataset.resident], progress.mastery_score, memory, map);
+    if (button.dataset.follow !== undefined) {
+      button.closest("dialog").close();
+      conversation.explore(null, Number(button.dataset.follow));
+    }
+    if (button.dataset.site) conversation.explore(button.dataset.site);
+    if (button.hasAttribute("data-diary")) {
+      const dialog = $("#village-diary");
+      dialog.innerHTML = `<div class="modal-heading"><h2 id="diary-title">Воспоминания</h2>
+        <form method="dialog"><button class="icon-button" aria-label="Закрыть">${icon("close")}</button></form></div>
+        ${memory.data.events.map(entry => `<p><small>${new Date(entry.time * 1000).toLocaleString("ru-RU", {
+          day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</small> ${villageMemoryText(entry)}</p>`).join("") ||
+        "<p>Здесь появятся первые общие воспоминания. Нажми на озеро или на постройку, чтобы позвать енотов.</p>"}`;
+      dialog.showModal();
+    }
     if (button.dataset.project !== undefined) {
       const index = Number(button.dataset.project);
       conversation.select(index);

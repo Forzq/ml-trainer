@@ -2,6 +2,7 @@
 
 function enableVillagePlay(scene, conversation) {
   const clearing = scene.querySelector(".village-clearing");
+  const world = scene.querySelector(".village-world");
   const residents = [...clearing.querySelectorAll(".village-resident")];
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const turns = new Map();
@@ -94,6 +95,7 @@ function enableVillagePlay(scene, conversation) {
     performVillageTrick(clearing, actor, partner, trick, caught, () => {
       busy = false;
       release();
+      conversation.activity();
       if (pointer && pointer !== target && !caught()) frame = requestAnimationFrame(track);
     });
   }
@@ -101,22 +103,21 @@ function enableVillagePlay(scene, conversation) {
   function track() {
     frame = null;
     if (!pointer || busy) return;
+    if (conversation.occupied()) return release();
     if (!available()) return reset();
     const nearby = residents.map(locate).sort((a, b) => a.distance - b.distance);
     // Keep the original playmate across the gap between two passing residents.
     const previous = nearby.find(item => item.button === focus);
     const nearest = lure && previous?.distance < .8 && nearby[0].distance > .35 ? previous : nearby[0];
-    const { button, distance, dx, dy, age } = nearest;
+    const { button, distance, age } = nearest;
     if (distance > 1) return release();
     conversation.interrupt();
+    conversation.activity();
     if (focus !== button) {
       release();
       focus = button;
       focus.setAttribute("data-curious", "");
     }
-    const gaze = delta => Math.max(-1, Math.min(1, delta * 2.4 / nearest.width));
-    focus.style.setProperty("--look-x", gaze(dx));
-    focus.style.setProperty("--look-y", gaze(dy));
     if (stroked(nearest)) return play("stroke");
     // Let the player lure a youngster out without triggering a chase on a fly-by.
     const now = performance.now();
@@ -126,9 +127,9 @@ function enableVillagePlay(scene, conversation) {
     timer = setTimeout(() => play("wait"), [420, 520, 650][age]);
   }
 
-  clearing.addEventListener("pointermove", event => {
-    if (event.pointerType === "touch" || event.buttons) return;
-    if (event.target.closest(".village-build, .resident-label")) {
+  world.addEventListener("pointermove", event => {
+    if (event.pointerType === "touch" || event.buttons || conversation.occupied()) return;
+    if (event.target.closest(".resident-label") || (!lure && event.target.closest(".village-place"))) {
       pointer = null;
       if (!busy) release();
       return;
@@ -136,14 +137,17 @@ function enableVillagePlay(scene, conversation) {
     pointer = { x: event.clientX, y: event.clientY };
     if (!busy && !frame) frame = requestAnimationFrame(track);
   });
-  clearing.addEventListener("pointerleave", () => {
+  world.addEventListener("pointerleave", () => {
     pointer = null;
     if (!busy) release();
   });
-  clearing.addEventListener("pointercancel", reset);
+  world.addEventListener("pointercancel", () => { if (!conversation.occupied()) reset(); });
   scene.addEventListener("pointerdown", event => {
     // Keep a jumping resident under the mouse until the click has been dispatched.
-    if (!event.target.closest(".village-resident")) reset();
+    if (!event.target.closest(".village-window, .village-view")) reset();
   });
-  scene.closest(".village").addEventListener("click", reset, true);
+  scene.closest(".village").addEventListener("click", event => {
+    if (!event.target.closest(".village-view") && event.target.closest("button")) reset();
+  }, true);
+  return reset;
 }

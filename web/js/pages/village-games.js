@@ -103,6 +103,32 @@ const villageGames = [
   },
 ];
 
+// Reserve two places for the visitors. Give the other four the closest vacant
+// spots around them, including their nameplates and clickable areas.
+function seatVillageAudience(clearing, bounds, duration) {
+  const seats = bounds.height > bounds.width
+    ? [[.83, .87], [.16, .51], [.5, .51], [.84, .51]]
+    : [[.08, .74], [.25, .86], [.75, .74], [.92, .86]];
+  const waiting = [...clearing.querySelectorAll(".village-resident:not([data-playing])")].map(button => {
+    button.setAttribute("data-playing", "");
+    const rect = button.getBoundingClientRect();
+    return { button, x: rect.left + rect.width / 2, y: rect.bottom };
+  });
+  return seats.map(([x, y]) => {
+    const dx = item => bounds.left + x * bounds.width - item.x;
+    const dy = item => bounds.top + y * bounds.height - item.y;
+    const distance = item => Math.hypot(dx(item), dy(item));
+    waiting.sort((a, b) => distance(a) - distance(b));
+    const item = waiting.shift();
+    const { button } = item;
+    button.dataset.watch = Math.sign(dx(item)) || 1;
+    const translate = `${dx(item)}px ${dy(item)}px`;
+    return button.animate([{ translate: "0px 0px", easing: "ease-in-out" },
+      { offset: .24, translate }, { offset: .76, translate, easing: "ease-in-out" },
+      { translate: "0px 0px" }], { duration, id: "watch" });
+  });
+}
+
 function animateVillageGame(clearing, game, duration) {
   const actors = game.cast.map(id => clearing.querySelector(`[data-resident="${id}"]`));
   clearing.dataset.game = game.id;
@@ -110,25 +136,43 @@ function animateVillageGame(clearing, game, duration) {
   const bounds = clearing.getBoundingClientRect();
   const positions = actors.map(button => button.getBoundingClientRect());
   const unit = Math.min(positions[0].width, bounds.height * .28);
-  const animations = [];
+  const animations = game.meeting ? seatVillageAudience(clearing, bounds, duration) : [];
+  const orientation = positions[0].left <= positions[1].left ? 1 : -1;
+  // A meeting can bring neighbours from different rows to the same patch of grass.
+  const targets = game.meeting && positions.map((rect, i) => {
+    const side = (i ? 1 : -1) * orientation;
+    const x = game.meeting.x + side * unit * .73;
+    const y = game.meeting.y;
+    actors[i].setAttribute("data-visiting", "");
+    return { x, y, dx: x - rect.left - rect.width / 2, dy: y - rect.bottom };
+  });
   function move(i, ...beats) {
-    const poses = [[0, 0, 0], ...beats, [100, 0, 0]];
-    const frames = poses.map(([time, step, lift], j) => ({
-      offset: time / 100, transform: `translate(${step * unit}px, ${-lift * unit}px)`,
+    let poses = [[0, 0, 0], ...beats, [100, 0, 0]];
+    if (targets) {
+      const { dx, dy } = targets[i];
+      const facing = (i ? -1 : 1) * orientation;
+      const walk = Math.sign(dx) || facing;
+      poses = [[0, 0, 0, walk, 1, 0], [26, dx / unit, 0, facing, 1, dy],
+        ...beats.map(([time, step, lift, pose]) => [time, dx / unit + step * orientation, lift, facing, pose === "sit" ? .8 : 1, dy]),
+        [74, dx / unit, 0, -walk, 1, dy], [100, 0, 0, -walk, 1, 0]];
+    }
+    const frames = poses.map(([time, step, lift, , , ground = 0], j) => ({
+      offset: time / 100, transform: `translate(${step * unit}px, ${ground - lift * unit}px)`,
       easing: lift > 0 ? "ease-in" : poses[j + 1]?.[2] > 0 ? "ease-out" : "ease-in-out",
     }));
-    const animation = actors[i].querySelector(".resident-motion").animate(frames, duration);
-    villageGamePoses.set(animation, poses);
-    animations.push(animation);
+    const motion = actors[i].querySelector(".resident-motion").animate(frames, duration);
+    villageMotionTracks.set(motion, poses);
+    animations.push(motion);
   }
 
   function prop(kind, ...beats) {
     const cx = bounds.left + bounds.width / 2, cy = bounds.top + bounds.height / 2;
     const frames = beats.map(([time, index, lift, angle = 0, scale = 1]) => {
-      const a = positions[Math.floor(index)], b = positions[Math.ceil(index)];
+      const anchors = targets || positions;
+      const a = anchors[Math.floor(index)], b = anchors[Math.ceil(index)];
       const between = (start, end) => start + (end - start) * (index % 1);
-      const x = between(a.left + a.width / 2, b.left + b.width / 2);
-      const y = between(a.top + a.height * .46, b.top + b.height * .46) - lift * unit;
+      const x = targets ? between(a.x, b.x) : between(a.left + a.width / 2, b.left + b.width / 2);
+      const y = (targets ? a.y : between(a.top + a.height * .46, b.top + b.height * .46)) - lift * unit;
       return { offset: time / 100, opacity: 1,
         transform: `translate(${x - cx}px, ${y - cy}px) rotate(${angle}deg) scale(${scale})` };
     });
@@ -145,7 +189,11 @@ function animateVillageGame(clearing, game, duration) {
       animation.cancel();
       if (element.classList.contains("village-effect")) element.remove();
     }
-    actors.forEach(button => button.removeAttribute("data-playing"));
+    clearing.querySelectorAll("[data-playing]").forEach(button => {
+      button.removeAttribute("data-playing");
+      button.removeAttribute("data-visiting");
+      button.removeAttribute("data-watch");
+    });
     delete clearing.dataset.game;
   };
 }

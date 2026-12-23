@@ -3,6 +3,10 @@
 // In resident order, alternate each raccoon's favourite game with its age-specific move.
 const villageGifts = ["star", "acorn", "book", "photo", "box", "house"];
 const villageStickers = {
+  fire: '<path d="M5 36 35 29M5 29l30 7" stroke-width="6"/><path d="M5 36 35 29M5 29l30 7" stroke="#bc7346" stroke-width="3"/><path fill="#ff8546" d="M20 33C4 33 3 19 10 12Q11 18 14 18Q12 11 22 2Q21 9 28 16L31 11C40 29 28 33 20 33Z"/><path fill="#ffe980" stroke="none" d="M20 32Q8 31 21 16Q32 31 20 32Z"/>',
+  drop: '<path fill="#84dbff" d="M20 2Q4 21 8 29C13 42 32 38 32 25Q32 18 20 2Z"/><path d="M13 25q0 6 6 7" stroke="#fff" stroke-width="3"/>',
+  sprout: '<path d="M20 38V21" stroke-width="4"/><path fill="#91d157" d="M20 26Q3 25 3 12Q18 10 20 26Z"/><path fill="#b9e36b" d="M20 23Q17 5 37 4Q38 20 20 23Z"/><ellipse cx="20" cy="36" rx="11" ry="3" fill="#99603a"/>',
+  oak: '<path fill="#a86742" d="M16 20h8l1 13 5 5H10l5-5Z"/><path fill="#44835d" d="M9 29Q-4 26 5 14Q6 6 14 7Q20-3 29 7Q38 8 36 18Q44 32 27 30L20 27Z"/><path fill="#8dc659" stroke="none" d="M5 21Q3 15 9 12Q8 8 15 9Q22-1 28 10Q38 9 33 20Q27 15 24 22Q14 15 5 21Z"/><path stroke="#dbec80" stroke-width="3" d="M11 14l3-1m5-4 2-1"/><circle fill="#ffcf67" cx="12" cy="24" r="2"/><circle fill="#ffcf67" cx="28" cy="21" r="2"/>',
   ball: '<circle cx="20" cy="20" r="17" fill="#ffe38b"/><path fill="#f57b6b" d="M5 12q14 6 25-6Q11-4 5 12Zm-2 9q20 13 34-4a17 17 0 0 1-34 4Z"/><circle fill="#fff" stroke="none" cx="12" cy="11" r="3"/>',
   butterfly: '<path fill="#cfa7ff" d="M20 19C0-16-5 25 12 23C1 34 17 39 20 25C23 39 39 34 28 23C45 25 40-16 20 19Z"/><path d="M20 27V16l-5-7m5 7 5-7"/><path stroke="#fff1cd" stroke-width="4" d="M8 13l3 3m21-3-3 3"/>',
   bubble: '<circle cx="20" cy="20" r="17" fill="#b3edff55" stroke="#dcfaff"/><path stroke="#fff" stroke-width="3" d="M8 16q2-6 7-7"/><path stroke="#ffc3f4" stroke-width="3" d="M24 33q7-2 9-9"/>',
@@ -106,11 +110,9 @@ function performVillageTrick(clearing, actor, partner, trick, caught, done) {
   }
 
   const start = getComputedStyle(motion).transform;
-  villageTrickTargets.set(button, { x: dx, y: dy - height * .55 });
   button.dataset.trick = trick;
   if (partner) {
     const other = partner.button;
-    villageTrickTargets.set(other, { x: partner.dx, y: partner.dy - partner.height * .55 });
     other.dataset.trick = trick;
     other.querySelector(".resident-motion").animate([
       idle, idle, pose(partner.dx * .5, -partner.height * .12), idle,
@@ -154,7 +156,6 @@ function performVillageTrick(clearing, actor, partner, trick, caught, done) {
       { transform: landing, offset: .32 },
       { transform: idle },
     ], { id: "land", duration: stepBack ? 800 : 540 });
-    if (stepBack) villageReturnSteps.set(recovery, -120 * landingX / width);
     recovery.onfinish = () => {
       button.removeAttribute("data-trick");
       partner?.button.removeAttribute("data-trick");

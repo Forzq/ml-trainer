@@ -10,7 +10,7 @@ async function api(path, { onText, ...options } = {}) {
     options.body = JSON.stringify(options.body);
   }
   const canRenew = path === "/config" || (state.config?.beta && !["/beta/login", "/beta/register"].includes(path));
-  const scoped = isDevOps && /^\/(?:config|stats|history|progress|cards)(?:[/?]|$)/.test(path);
+  const scoped = isDevOps && /^\/(?:config|stats|history|progress|cards|village)(?:[/?]|$)/.test(path);
   const url = scoped ? path + (path.includes("?") ? "&" : "?") + "direction=devops" : path;
   const response = await betaFetch(`/api${url}`, { ...options, headers }, { renew: canRenew });
   if (response.status === 401 && (path === "/config" || state.config?.beta)) showBetaLogin();

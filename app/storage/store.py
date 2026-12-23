@@ -8,6 +8,7 @@ from app.questions.catalog import load_all_cards as load_cards
 from app.search.embeddings import Embeddings
 from app.search.index import QuestionIndex
 from app.storage.history import HistoryRepository
+from app.storage.village import VillageRepository
 
 
 class Store:
@@ -27,6 +28,7 @@ class Store:
         self.db_path = settings.data_dir / "history.sqlite3"
         try:
             self.history_repository = HistoryRepository(self.db_path, self.by_id)
+            self.village = VillageRepository(self.connect)
             self.legacy_cards = self.history_repository.legacy_cards
             self.seed()
         except Exception:

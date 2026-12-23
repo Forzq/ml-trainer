@@ -518,15 +518,17 @@ def main():
                 expect(page.locator(".project-button")).to_have_count(3)
                 page.wait_for_load_state("networkidle")
                 assert page.evaluate("""async () => {
-                    const urls = new Set([...document.querySelectorAll('.village-clearing, .project-preview .project-sprite')]
+                    const urls = new Set([...document.querySelectorAll('.village-world, .project-preview .project-sprite')]
                         .map(el => getComputedStyle(el).backgroundImage.slice(5, -2)));
-                    for (const {sheet} of raccoonSprites) urls.add('/static/village/' + sheet.file + '.webp');
+                    for (const pose of ["residents", "step-a", "step-b", "jump", "crouch"]) {
+                        for (const id of [1, 2]) urls.add(`/static/village/${pose}-${id}.webp`);
+                    }
                     for (const url of urls) {
                         const image = new Image();
                         image.src = url;
                         await image.decode();
                     }
-                    return urls.size === 4;
+                    return urls.size === 12;
                 }""")
                 assert page.evaluate("""() => {
                     const stages = (a, b) => villageProjects(villagers.map((_, i) => ({

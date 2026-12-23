@@ -57,10 +57,8 @@ function projectSprite(project, stage) {
 }
 
 function projectClearing(project) {
-  const { index, stage, title, pair } = project;
+  const { stage, pair } = project;
   return `<div class="village-pair" data-build="${stage}">
-    ${stage ? `<button class="village-build" type="button" aria-label="${title}" aria-haspopup="dialog"
-      data-project="${index}">${projectSprite(project, stage)}</button>` : ""}
     ${pair.map(residentButton).join("")}
   </div>`;
 }
@@ -119,18 +117,23 @@ function villageConversation() {
   </div>`;
 }
 
-function playVillageScene(scene, projects) {
+function playVillageScene(scene, projects, memory, map) {
   const toggle = scene.querySelector("[data-play]");
   const caption = scene.querySelector(".village-line");
   const residents = scene.querySelectorAll(".village-resident");
   const clearing = scene.querySelector(".village-clearing");
   const roll = scene.querySelector("[data-roll]");
+  const visit = villageLife(scene, memory);
+  const toys = scene.querySelectorAll("[data-toy]");
+  const hint = scene.querySelector(".village-toys [role=status]");
   const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
   const duration = 4700;
   const remaining = [];
   let paused = reducedMotion.matches;
   let stopGame, lastGame, linesUntilGame = 1;
   let index = 0, line = 0, aside = false, timer;
+  let selected, meeting, awaitingReply = false, visitNext = false;
+  let exploreNext = false, playing;
 
   function dialogue() {
     const project = projects[index];
@@ -139,24 +142,98 @@ function playVillageScene(scene, projects) {
 
   function schedule() {
     clearTimeout(timer);
-    if (paused) return;
+    if (paused || selected) return;
     timer = setTimeout(() => {
       if (!scene.isConnected) return;
       if (document.hidden || document.querySelector("dialog[open]")) schedule();
-      else if (stopGame || linesUntilGame || !startGame()) advance();
-    }, duration);
+      else if (awaitingReply) reply();
+      else if (playing) {
+        memory.remember(playing);
+        advance();
+      }
+      else if (stopGame || linesUntilGame || !startGame(true)) advance();
+    }, meeting ? (meeting.duration || 7000) / 2 : duration);
   }
 
-  function startGame() {
+  function explore(place, actor, automatic = false) {
+    if (paused || reducedMotion.matches) {
+      display(villagers[actor ?? 0], paused ? "Сними паузу, и мы пойдём гулять!" : "Для прогулки включи анимации устройства.", actor ?? 0);
+      return false;
+    }
+    const trip = map.outing(place, actor, automatic);
+    if (!trip) return false;
+    exploreNext = false;
+    visitNext = false;
+    startVisit(trip);
+    return true;
+  }
+
+  function startGame(automatic = false) {
     if (paused || reducedMotion.matches || clearing.querySelector("[data-curious], [data-trick], :focus-visible")) return false;
+    if (automatic && map.outside) return explore(map.zonePlace(), undefined, true);
+    if (automatic && exploreNext) return explore(null, undefined, true);
+    if (automatic && visitNext) {
+      exploreNext = true;
+      startVisit(visit());
+      return true;
+    }
     if (!remaining.length) remaining.push(...villageGames);
     const choices = remaining.filter(game => game !== lastGame);
     const game = choices[Math.floor(Math.random() * choices.length)];
     remaining.splice(remaining.indexOf(game), 1);
     lastGame = game;
-    linesUntilGame = 3;
+    visitNext = true;
+    linesUntilGame = 1;
+    playing = game;
     stopGame = animateVillageGame(clearing, game, duration);
     display(villagers[game.cast[0]], game.line, game.cast[0]);
+    return true;
+  }
+
+  function startVisit(game) {
+    visitNext = false;
+    linesUntilGame = 1;
+    meeting = game;
+    awaitingReply = true;
+    stopGame = game.stop || animateVillageGame(clearing, game, 7000);
+    display(villagers[game.cast[0]], game.line, game.cast[0]);
+  }
+
+  function reply() {
+    awaitingReply = false;
+    meeting.commit();
+    display(villagers[meeting.cast[1]], meeting.reply, meeting.cast[1]);
+  }
+
+  function selectToy(toy) {
+    selected = toy;
+    clearing.classList.toggle("choosing", !!toy);
+    toys.forEach(button => button.setAttribute("aria-pressed", String(button.dataset.toy === toy)));
+    hint.textContent = toy ? "Выбери енота на поляне" : paused ? "Сними паузу, чтобы поиграть" : "Перетащи предмет или выбери его и нажми на енота";
+    schedule();
+  }
+
+  function give(event) {
+    const toy = event.target.closest("[data-toy]")?.dataset.toy;
+    if (toy) {
+      selectToy(selected === toy ? null : toy);
+      return true;
+    }
+    return drop(event.target, event.clientX, event.clientY);
+  }
+
+  function drop(target, x, y) {
+    if (!selected) return false;
+    const choice = selected;
+    selectToy(null);
+    if (!target?.closest(".village-world") || paused || reducedMotion.matches) return false;
+    const resident = target.closest(".village-resident");
+    const distance = button => {
+      const rect = button.getBoundingClientRect();
+      return Math.hypot(rect.left + rect.width / 2 - x, rect.top + rect.height / 2 - y);
+    };
+    const closest = resident || [...residents].sort((a, b) => distance(a) - distance(b))[0];
+    startVisit(visit(choice, Number(closest.dataset.resident)));
     return true;
   }
 
@@ -164,6 +241,9 @@ function playVillageScene(scene, projects) {
     if (!stopGame) return;
     stopGame();
     stopGame = null;
+    playing = null;
+    meeting = null;
+    awaitingReply = false;
     display();
   }
 
@@ -189,6 +269,8 @@ function playVillageScene(scene, projects) {
   function updatePlayback() {
     scene.classList.toggle("paused", paused);
     roll.disabled = paused;
+    toys.forEach(button => { button.disabled = paused; });
+    selectToy(null);
     caption.setAttribute("aria-live", paused ? "polite" : "off");
     toggle.title = paused ? "Продолжить разговор и прогулку" : "Приостановить разговор и прогулку";
     toggle.setAttribute("aria-label", toggle.title);
@@ -198,14 +280,33 @@ function playVillageScene(scene, projects) {
     schedule();
   }
 
-  roll.onclick = () => { interrupt(); startGame(); };
+  roll.onclick = () => { interrupt(); exploreNext = false; map.overview(); startGame(); };
   toggle.onclick = () => { interrupt(); paused = !paused; updatePlayback(); };
   scene.querySelector("[data-next]").onclick = advance;
+  function cancelChoice(event) {
+    if (event.key === "Escape" && selected) selectToy(null);
+  }
+  document.addEventListener("keydown", cancelChoice);
+  function motionChanged() {
+    interrupt();
+    paused = reducedMotion.matches;
+    updatePlayback();
+  }
+  reducedMotion.addEventListener("change", motionChanged);
+  enableVillageDrag(scene, selectToy, drop);
+  scene.addEventListener("village-resize", interrupt);
+  scene.querySelectorAll("[data-toy]").forEach(button => button.addEventListener("click", map.overview));
   updatePlayback();
   display();
   return {
     interrupt,
+    give,
+    explore,
+    activity: schedule,
+    occupied: () => !!(selected || meeting),
     destroy() {
+      document.removeEventListener("keydown", cancelChoice);
+      reducedMotion.removeEventListener("change", motionChanged);
       clearTimeout(timer);
       stopGame?.();
     },

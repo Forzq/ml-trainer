@@ -99,31 +99,142 @@ def check_village_play(page, logs):
     page.emulate_media(reduced_motion="no-preference")
     page.set_viewport_size(previous_size)
     page.evaluate("renderVillage()")
+    check_village_visits(page)
+    check_panorama(page, logs)
+    page.evaluate("renderVillage()")
     check_weather(page, logs)
 
 
-def check_models(page, clearing):
-    models = clearing.locator("canvas.resident-model")
-    expect(models).to_have_count(6)
-    assert models.evaluate_all("""canvases => canvases.every(canvas => {
-        const ctx = canvas.getContext("2d");
-        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
-        return pixels.some((channel, i) => i % 4 === 3 && channel !== 0);
-    })""")
+def check_panorama(page, logs):
+    original_size = page.viewport_size
+    page.set_viewport_size({"width": 1360, "height": 1000})
+    page.evaluate("""() => storage.set('mockroom-oak:ml:local', JSON.stringify({stage:3,gardener:4}))""")
+    page.evaluate("renderVillage()")
+    expect(page.locator(".village-oak")).to_have_attribute("data-growth", "3")
+    assert page.evaluate("storage.get('mockroom-oak:ml:local')") is None
     assert page.evaluate("""() => {
-        for (const age of [0, 1, 2]) {
-            const pose = (step, action = "", beat = 0, lift = 0) => raccoonPose({
-                id: 0, age, time: 0, face: .5, action, beat, lift, lean: 0, aimY: 0,
-                walk: step == null ? null : raccoonWalk(.12 + .13 * step / 4, 24, 32),
-            });
-            const a = pose(.25), b = pose(.75), c = pose(1.5);
-            const fixed = a.legs[0].ankle, later = b.legs[0].ankle;
-            if (Math.abs(fixed.x - later.x - 3) > .01 || Math.abs(fixed.y - later.y - 4) > .01) return false;
-            if (a.legs[1].ankle.y >= -5 || c.legs[0].ankle.y >= -5) return false;
-            if (a.arms[0].hand.x === b.arms[0].hand.x) return false;
-            const rest = pose(null), crouch = pose(null, "pounce", 22), air = pose(null, "pounce", 40, 35);
-            if (crouch.hip.y <= rest.hip.y || air.legs.some(leg => leg.ankle.y >= -5)) return false;
-            if (air.arms.some(arm => arm.hand.y > arm.shoulder.y)) return false;
+        const path = villageRoute({x:0,y:0}, {x:10,y:0}, [{left:3,right:7,top:-1,bottom:3}]);
+        const stages = ["planks", "frame", "bench", "lamp", "swing", "gazebo"];
+        const check = (total, thresholds) => thresholds.every((count, i) => {
+            const before = villageSites([], { total, mastered: count - 1 });
+            const after = villageSites([], { total, mastered: count });
+            const last = map => map.sites.filter(site => site.art).at(-1).art;
+            return last(before) === stages[i] && last(after) === stages[i + 1]
+                && before.goal.endsWith("из " + count);
+        });
+        return path.length === 4 && path[1].y === -1 && path[2].y === -1 &&
+            check(569, [29,86,171,285,427]) && check(560, [28,84,168,280,420])
+            && check(336, [17,51,101,168,252]);
+    }""")
+    viewport = page.locator(".village-window")
+    viewport.scroll_into_view_if_needed()
+    box = viewport.bounding_box()
+    page.mouse.move(box["x"] + box["width"] * .3, box["y"] + box["height"] * .3)
+    page.mouse.down()
+    page.mouse.move(box["x"] + box["width"] * .8, box["y"] + box["height"] * .3, steps=8)
+    page.mouse.up()
+    expect(page.locator('[data-zone="0"]')).to_have_attribute("aria-pressed", "true")
+    with page.expect_response("**/api/village/events*", timeout=11000) as event:
+        page.locator('[data-site="lake"]').click()
+        expect(page.locator('[data-exploring="lake"]')).to_have_count(2)
+        expect(page.locator(".village-tracking")).to_be_visible()
+    assert event.value.json()["events"][0]["kind"] == "lake"
+    page.locator(".village-scene").screenshot(path=str(logs / "preview-village-lake.png"))
+    page.locator("[data-diary]").click()
+    expect(page.locator("#village-diary")).to_contain_text("на озере")
+    page.keyboard.press("Escape")
+    page.set_viewport_size({"width": 360, "height": 900})
+    page.evaluate("renderVillage()")
+    page.locator(".resident-progress").first.click()
+    expect(page.locator(".village-profile")).to_contain_text("Мечтательная")
+    page.locator("[data-follow]").click()
+    expect(page.locator(".village-tracking")).to_contain_text("Астра")
+    expect(page.locator(".village-resident[data-exploring]")).to_have_count(2)
+    page.locator('[data-zone="2"]').click()
+    expect(page.locator(".village-tracking")).to_be_hidden()
+    expect(page.locator('[data-zone="2"]')).to_have_attribute("aria-pressed", "true")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+    page.set_viewport_size(original_size)
+
+
+def check_village_visits(page):
+    clearing = page.locator(".village-clearing")
+    oak = clearing.locator(".village-oak")
+    toys = page.locator(".village-toys")
+    play = page.locator(".village-scene [data-play]")
+    residents = clearing.locator(".village-resident")
+    original_size = page.viewport_size
+    page.set_viewport_size({"width": 360, "height": 900})
+    toys.locator('[data-toy="acorn"]').click()
+    page.keyboard.press("Escape")
+    expect(toys.locator('[aria-pressed="true"]')).to_have_count(0)
+    toys.locator('[data-toy="acorn"]').click()
+    residents.first.click()
+    expect(clearing).to_have_attribute("data-game", "plant")
+    expect(clearing.locator("[data-visiting]")).to_have_count(2)
+    expect(clearing.locator("[data-watch]")).to_have_count(4)
+    expect(page.locator(".village-line strong")).to_have_text("Астра")
+    expect(page.locator("#resident-dialog")).not_to_be_visible()
+    page.wait_for_selector('[data-visiting] .raccoon-sprite[style*="step-"]')
+    page.wait_for_selector('[data-visiting] .raccoon-sprite[style*="crouch-"]')
+    expect(oak).to_have_attribute("data-growth", "1")
+    helper = clearing.locator(".speaking").get_attribute("data-resident")
+    play.click()
+    expect(clearing.locator("[data-playing], [data-visiting], [data-watch], .village-effect")).to_have_count(0)
+    expect(toys.locator("button").first).to_be_disabled()
+    page.set_viewport_size(original_size)
+    page.mouse.move(0, 0)
+    page.evaluate("renderVillage()")
+    expect(oak).to_have_attribute("data-growth", "1")
+    # After an ordinary game the previous helper should independently water the tree.
+    page.locator(".village-conversation [data-roll]").click()
+    page.wait_for_selector('.village-clearing[data-game="water"]', timeout=11500)
+    expect(clearing.locator(".speaking")).to_have_attribute("data-resident", helper)
+    expect(oak).to_have_attribute("data-growth", "2")
+    for toy, game in (("ball", "pass"), ("fire", "fireside"), ("acorn", "water")):
+        item = toys.locator(f'[data-toy="{toy}"]')
+        if toy == "ball":
+            item.drag_to(residents.last)
+            expect(page.locator(".held-toy")).to_have_count(0)
+            expect(page.locator(".village-line strong")).to_have_text("Рута")
+        else:
+            item.click()
+            residents.last.click()
+        expect(clearing).to_have_attribute("data-game", game)
+        if toy == "ball":
+            page.wait_for_selector('[data-visiting] .raccoon-sprite[style*="jump-"]')
+    play.click()
+    expect(oak).to_have_attribute("data-growth", "2")
+    assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+
+
+def check_models(page, clearing):
+    models = clearing.locator(".resident-motion .raccoon-sprite")
+    expect(models).to_have_count(6)
+    assert models.evaluate_all("""sprites => sprites.every((sprite, index) => {
+        const style = getComputedStyle(sprite);
+        const age = Number(sprite.closest(".village-resident").dataset.stage);
+        return ["residents", "step-a", "step-b"].some(pose =>
+            style.backgroundImage.includes(pose + "-" + (index < 3 ? 1 : 2) + ".webp"))
+            && style.backgroundPosition === (index % 3 * 50) + "% " + (age * 50) + "%";
+    })""")
+    assert page.evaluate("""async () => {
+        const frame = document.createElement("canvas");
+        frame.width = frame.height = 512;
+        const ctx = frame.getContext("2d", {willReadFrequently: true});
+        for (const sheet of [1, 2]) {
+            const image = new Image();
+            image.src = "/static/village/residents-" + sheet + ".webp";
+            await image.decode();
+            if (image.width !== 1536 || image.height !== 1536) return false;
+            for (let i = 0; i < 9; i++) {
+                ctx.clearRect(0, 0, 512, 512);
+                ctx.drawImage(image, -(i % 3) * 512, -Math.floor(i / 3) * 512);
+                const opaque = (x, y, w, h) => ctx.getImageData(x, y, w, h).data
+                    .some((value, j) => j % 4 === 3 && value > 128);
+                if (!opaque(150, 480, 106, 8) || !opaque(256, 480, 106, 8)) return false;
+                if (opaque(0, 490, 512, 22) || opaque(0, 0, 512, 20)) return false;
+            }
         }
         return true;
     }""")
